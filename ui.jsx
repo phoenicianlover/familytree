@@ -71,6 +71,120 @@ function Header({ family, onSearch, searchQuery, onClearSelection }) {
   );
 }
 
+// Inline click-to-edit for a single person field. When the user is logged in,
+// the passed child becomes clickable; clicking swaps it for an input/textarea
+// with Save/Cancel. PUTs /api/people/:id with { [field]: value } on save.
+function EditableField({ person, field, value, number, multi, placeholder, rows, children }) {
+  const { user, refreshFamily } = React.useContext(AuthContext);
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const inputRef = React.useRef(null);
+
+  function startEdit(e) {
+    if (!user) return;
+    if (e && e.stopPropagation) e.stopPropagation();
+    setDraft(value == null ? '' : String(value));
+    setError('');
+    setEditing(true);
+  }
+
+  React.useEffect(() => {
+    if (editing && inputRef.current) {
+      inputRef.current.focus();
+      if (!multi && inputRef.current.select) inputRef.current.select();
+    }
+  }, [editing, multi]);
+
+  async function save() {
+    setBusy(true); setError('');
+    try {
+      let body;
+      if (number) {
+        const t = draft.trim();
+        if (t === '') body = { [field]: null };
+        else {
+          const n = parseInt(t, 10);
+          if (!Number.isInteger(n) || n < 0 || n > 9999) throw new Error('Year must be 0–9999.');
+          body = { [field]: n };
+        }
+      } else {
+        if (field === 'name' && !draft.trim()) throw new Error('Name cannot be empty.');
+        body = { [field]: draft };
+      }
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Save failed (${r.status}).`);
+      }
+      await refreshFamily();
+      setEditing(false);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  function cancel() { setEditing(false); setError(''); }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+    else if (e.key === 'Enter' && !multi) { e.preventDefault(); save(); }
+    else if (e.key === 'Enter' && multi && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+  }
+
+  if (!editing) {
+    if (!user) return children;
+    const child = React.Children.only(children);
+    return React.cloneElement(child, {
+      className: `${child.props.className || ''} editable can-edit`.trim(),
+      onClick: startEdit,
+      title: 'Click to edit'
+    });
+  }
+
+  return (
+    <div className={`editable-editor ${multi ? 'block' : 'inline'}`}>
+      {multi ? (
+        <textarea
+          ref={inputRef}
+          className="editable-textarea"
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={placeholder}
+          disabled={busy}
+          rows={rows || 5}
+        />
+      ) : (
+        <input
+          ref={inputRef}
+          className="editable-input"
+          type="text"
+          inputMode={number ? 'numeric' : undefined}
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={placeholder}
+          disabled={busy}
+          style={number ? { width: '6ch' } : undefined}
+        />
+      )}
+      <div className="editable-actions">
+        <button type="button" className="editable-btn" onClick={cancel} disabled={busy}>Cancel</button>
+        <button type="button" className="editable-btn primary" onClick={save} disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {error && <div className="editable-error">{error}</div>}
+    </div>
+  );
+}
+
 function LoginModal({ onClose }) {
   const { login } = React.useContext(AuthContext);
   const [username, setUsername] = React.useState('');
@@ -279,15 +393,29 @@ function SidePanel({ person, people, onClose, onSelect }) {
           )}
         </div>
         <div className="panel-meta">
-          <div className="panel-name">{person.name}</div>
+          <EditableField person={person} field="name" value={person.name}>
+            <div className="panel-name">{person.name}</div>
+          </EditableField>
           <div className="panel-dates">
-            <span>{person.birth}</span>
+            <EditableField person={person} field="birth" value={person.birth} number placeholder="Year">
+              <span>{person.birth == null ? '?' : person.birth}</span>
+            </EditableField>
             <span className="dash">—</span>
-            <span>{person.death || '·'}</span>
+            <EditableField person={person} field="death" value={person.death} number placeholder="Year">
+              <span>{person.death || '·'}</span>
+            </EditableField>
             {person.death == null && <span className="living-dot">Living</span>}
           </div>
-          <div className="panel-role">{person.role}</div>
-          <div className="panel-place">{person.place}</div>
+          <EditableField person={person} field="role" value={person.role} placeholder="Role or profession">
+            <div className="panel-role">
+              {person.role || (user ? <span className="field-empty">Add role</span> : '')}
+            </div>
+          </EditableField>
+          <EditableField person={person} field="place" value={person.place} placeholder="Place">
+            <div className="panel-place">
+              {person.place || (user ? <span className="field-empty">Add place</span> : '')}
+            </div>
+          </EditableField>
           {user && (
             <div className="panel-upload">
               <button
@@ -311,11 +439,19 @@ function SidePanel({ person, people, onClose, onSelect }) {
         </div>
       </div>
 
-      <div className="panel-bio">{person.bio}</div>
+      <EditableField person={person} field="bio" value={person.bio} multi rows={3} placeholder="A short bio">
+        <div className="panel-bio">
+          {person.bio || (user ? <span className="field-empty">Add a short bio</span> : '')}
+        </div>
+      </EditableField>
 
       <div className="panel-section">
         <div className="panel-section-label">The story</div>
-        <p className="panel-narrative">{person.narrative}</p>
+        <EditableField person={person} field="narrative" value={person.narrative} multi rows={8} placeholder="A longer story, memories, quotes…">
+          <p className="panel-narrative">
+            {person.narrative || (user ? <span className="field-empty">Add a longer story</span> : '')}
+          </p>
+        </EditableField>
       </div>
 
       {person.photos && person.photos.length > 0 && (
