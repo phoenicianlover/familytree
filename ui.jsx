@@ -335,8 +335,11 @@ function SidePanel({ person, people, onClose, onSelect }) {
   const [uploadError, setUploadError] = React.useState('');
   const [photoUploading, setPhotoUploading] = React.useState(false);
   const [photoError, setPhotoError] = React.useState('');
+  const [docUploading, setDocUploading] = React.useState(false);
+  const [docError, setDocError] = React.useState('');
   const fileInputRef = React.useRef(null);
   const photoInputRef = React.useRef(null);
+  const docInputRef = React.useRef(null);
 
   const spouse = person.spouse ? people[person.spouse] : null;
   const parents = (person.parents || []).map(pid => people[pid]).filter(Boolean);
@@ -413,6 +416,49 @@ function SidePanel({ person, people, onClose, onSelect }) {
       await refreshFamily();
     } catch (err) {
       setPhotoError(err.message);
+    }
+  }
+
+  async function onDocChosen(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setDocUploading(true); setDocError('');
+    try {
+      const fd = new FormData();
+      fd.append('document', file);
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/documents`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Upload failed (${r.status}).`);
+      }
+      await refreshFamily();
+    } catch (err) {
+      setDocError(err.message);
+    } finally {
+      setDocUploading(false);
+    }
+  }
+
+  async function onDocDelete(doc) {
+    if (!window.confirm(`Remove “${doc.name}”?`)) return;
+    setDocError('');
+    try {
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/documents/${encodeURIComponent(doc.name)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Delete failed (${r.status}).`);
+      }
+      await refreshFamily();
+    } catch (err) {
+      setDocError(err.message);
     }
   }
 
@@ -548,16 +594,47 @@ function SidePanel({ person, people, onClose, onSelect }) {
         </div>
       )}
 
-      {person.documents && person.documents.length > 0 && (
+      {((person.documents && person.documents.length > 0) || user) && (
         <div className="panel-section">
           <div className="panel-section-label">Documents</div>
-          <ul className="panel-documents">
-            {person.documents.map(d => (
-              <li key={d.path}>
-                <a href={d.path} target="_blank" rel="noopener noreferrer">{d.name}</a>
-              </li>
-            ))}
-          </ul>
+          {person.documents && person.documents.length > 0 && (
+            <ul className="panel-documents">
+              {person.documents.map(d => (
+                <li key={d.path} className="panel-documents-item">
+                  <a href={d.path} target="_blank" rel="noopener noreferrer">{d.name}</a>
+                  {user && (
+                    <button
+                      type="button"
+                      className="panel-documents-remove"
+                      onClick={() => onDocDelete(d)}
+                      title="Remove document"
+                      aria-label="Remove document"
+                    >×</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {user && (
+            <div className="panel-documents-add">
+              <button
+                type="button"
+                className="panel-upload-btn"
+                onClick={() => docInputRef.current?.click()}
+                disabled={docUploading}
+              >
+                {docUploading ? 'Uploading…' : 'Add document'}
+              </button>
+              <input
+                ref={docInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.tif,.tiff,.txt,.md,.doc,.docx,.rtf"
+                style={{ display: 'none' }}
+                onChange={onDocChosen}
+              />
+              {docError && <div className="panel-upload-error">{docError}</div>}
+            </div>
+          )}
         </div>
       )}
 

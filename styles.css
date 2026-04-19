@@ -1080,9 +1080,13 @@ button {
   flex-direction: column;
   gap: 5px;
 }
-.panel-documents li a {
+.panel-documents-item {
+  position: relative;
   display: block;
-  padding: 9px 12px;
+}
+.panel-documents-item a {
+  display: block;
+  padding: 9px 36px 9px 12px;
   font-family: var(--font-body);
   font-size: 13px;
   color: var(--ink);
@@ -1091,11 +1095,46 @@ button {
   border: 1px solid var(--rule-soft);
   border-radius: 2px;
   transition: all 180ms;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.panel-documents li a:hover {
+.panel-documents-item a:hover {
   border-color: var(--ink-mute);
   background: var(--card);
   color: var(--accent-deep);
+}
+.panel-documents-remove {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: var(--ink-faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: all 180ms;
+}
+.panel-documents-item:hover .panel-documents-remove { opacity: 1; }
+.panel-documents-remove:hover {
+  color: #8a3a2a;
+  background: rgba(138, 58, 42, 0.08);
+}
+.panel-documents-add {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .relations { display: flex; flex-direction: column; gap: 14px; }
