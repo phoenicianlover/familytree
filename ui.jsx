@@ -333,7 +333,10 @@ function SidePanel({ person, people, onClose, onSelect }) {
   const { user, refreshFamily } = React.useContext(AuthContext);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState('');
+  const [photoUploading, setPhotoUploading] = React.useState(false);
+  const [photoError, setPhotoError] = React.useState('');
   const fileInputRef = React.useRef(null);
+  const photoInputRef = React.useRef(null);
 
   const spouse = person.spouse ? people[person.spouse] : null;
   const parents = (person.parents || []).map(pid => people[pid]).filter(Boolean);
@@ -354,6 +357,7 @@ function SidePanel({ person, people, onClose, onSelect }) {
       fd.append('portrait', file);
       const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/portrait`, {
         method: 'POST',
+        credentials: 'same-origin',
         body: fd
       });
       if (!r.ok) {
@@ -365,6 +369,50 @@ function SidePanel({ person, people, onClose, onSelect }) {
       setUploadError(err.message);
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function onPhotoChosen(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoUploading(true); setPhotoError('');
+    try {
+      const fd = new FormData();
+      fd.append('photo', file);
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/photos`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Upload failed (${r.status}).`);
+      }
+      await refreshFamily();
+    } catch (err) {
+      setPhotoError(err.message);
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function onPhotoDelete(src) {
+    const filename = src.split('/').pop();
+    if (!window.confirm('Remove this photograph?')) return;
+    setPhotoError('');
+    try {
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/photos/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Delete failed (${r.status}).`);
+      }
+      await refreshFamily();
+    } catch (err) {
+      setPhotoError(err.message);
     }
   }
 
@@ -454,16 +502,49 @@ function SidePanel({ person, people, onClose, onSelect }) {
         </EditableField>
       </div>
 
-      {person.photos && person.photos.length > 0 && (
+      {((person.photos && person.photos.length > 0) || user) && (
         <div className="panel-section">
           <div className="panel-section-label">Photographs</div>
-          <div className="panel-gallery">
-            {person.photos.map(src => (
-              <a key={src} href={src} target="_blank" rel="noopener noreferrer">
-                <img src={src} alt="" loading="lazy" />
-              </a>
-            ))}
-          </div>
+          {person.photos && person.photos.length > 0 && (
+            <div className="panel-gallery">
+              {person.photos.map(src => (
+                <div key={src} className="panel-gallery-item">
+                  <a href={src} target="_blank" rel="noopener noreferrer">
+                    <img src={src} alt="" loading="lazy" />
+                  </a>
+                  {user && (
+                    <button
+                      type="button"
+                      className="panel-gallery-remove"
+                      onClick={() => onPhotoDelete(src)}
+                      title="Remove photo"
+                      aria-label="Remove photo"
+                    >×</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {user && (
+            <div className="panel-gallery-add">
+              <button
+                type="button"
+                className="panel-upload-btn"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={photoUploading}
+              >
+                {photoUploading ? 'Uploading…' : 'Add photograph'}
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                style={{ display: 'none' }}
+                onChange={onPhotoChosen}
+              />
+              {photoError && <div className="panel-upload-error">{photoError}</div>}
+            </div>
+          )}
         </div>
       )}
 
