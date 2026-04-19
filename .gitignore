@@ -1,0 +1,8 @@
+node_modules/
+users.json
+.session-secret
+audit.log
+.DS_Store
+Test.zip
+.playwright-mcp/
+.agents/

@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:api.anthropic.com)",
+      "Bash(curl -i -L \"https://api.anthropic.com/v1/design/h/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://api.anthropic.com/v1/design/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://claude.ai/design/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://design.anthropic.com/h/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://api.anthropic.com/api/design/h/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://claude.com/design/dZVVJdR5UQ7ADK7kgN_pHA\")",
+      "Bash(curl -i \"https://api.anthropic.com/v1/design/h/dZVVJdR5UQ7ADK7kgN_pHA/files/README.md\")",
+      "Bash(curl -i \"https://api.anthropic.com/v1/design/h/dZVVJdR5UQ7ADK7kgN_pHA/files\")",
+      "Bash(env)",
+      "Bash(unzip -l Test.zip)",
+      "Bash(unzip -o Test.zip)",
+      "Read(//c/c/Users/zac.admin.SPM/**)",
+      "Bash(npx --version)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(node generate.js --input sample.ged)",
+      "Bash(node -e ' *)",
+      "Bash(npm --version)",
+      "Bash(npm install *)",
+      "Bash(FAMILY_TREE_PW=\"testpass12\" node server.js create-user admin)",
+      "mcp__plugin_playwright_playwright__browser_navigate",
+      "mcp__plugin_playwright_playwright__browser_snapshot",
+      "mcp__plugin_playwright_playwright__browser_click",
+      "mcp__plugin_playwright_playwright__browser_type",
+      "mcp__plugin_playwright_playwright__browser_evaluate"
+    ]
+  }
+}
