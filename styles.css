@@ -1047,6 +1047,14 @@ button {
   color: var(--ink-faint);
   margin-top: 4px;
 }
+.panel-sex {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-top: 4px;
+}
 
 .panel-bio {
   font-family: var(--font-body);
@@ -1461,6 +1469,95 @@ button {
   min-width: 0;
 }
 .users-create-form input:focus { border-color: var(--accent); }
+
+/* ---------- Default portraits (admin-managed) ---------- */
+.defaults-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+.defaults-help {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-style: italic;
+  color: var(--ink-faint);
+  margin-bottom: 10px;
+}
+.defaults-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.defaults-col-label {
+  font-family: var(--font-ui);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  margin-bottom: 6px;
+}
+.defaults-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.defaults-item {
+  position: relative;
+  aspect-ratio: 1;
+  background: var(--card);
+  border: 1px solid var(--rule-soft);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.defaults-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: sepia(0.1) contrast(1.02);
+}
+.defaults-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(16, 12, 6, 0.72);
+  color: #f0e4c8;
+  border: none;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.defaults-item:hover .defaults-remove { opacity: 1; }
+.defaults-add {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  font-size: 20px;
+  color: var(--ink-faint);
+  background: transparent;
+  border: 1px dashed var(--rule);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 150ms;
+}
+.defaults-add:hover {
+  color: var(--ink);
+  border-color: var(--ink-mute);
+  border-style: solid;
+}
+.defaults-add.uploading {
+  color: var(--ink-mute);
+  border-style: solid;
+}
 
 /* ============================================
    Delete person (side panel danger zone)

@@ -69,7 +69,7 @@ function getSessionSecret() {
 }
 
 // ---------- validation helpers ----------
-const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // no leading _, reserved for system dirs
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 function badId(id) { return !ID_RE.test(id); }
@@ -81,7 +81,7 @@ function sanitizeFilename(name) {
 }
 
 function validatePersonPatch(patch) {
-  const allowed = new Set(['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color']);
+  const allowed = new Set(['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color', 'sex']);
   const out = {};
   for (const [k, v] of Object.entries(patch || {})) {
     if (!allowed.has(k)) return { error: `Unknown field: ${k}` };
@@ -91,6 +91,9 @@ function validatePersonPatch(patch) {
     } else if (k === 'color') {
       if (v !== null && v !== '' && !COLOR_RE.test(v)) return { error: 'color must be a #RRGGBB hex.' };
       out[k] = v || null;
+    } else if (k === 'sex') {
+      if (v !== null && v !== 'M' && v !== 'F') return { error: "sex must be 'M', 'F', or null." };
+      out[k] = v;
     } else {
       if (typeof v !== 'string') return { error: `${k} must be a string.` };
       if (k === 'name' && v.trim() === '') return { error: 'name cannot be empty.' };
@@ -378,7 +381,7 @@ function createApp() {
     if (data.people[id]) return res.status(409).json({ error: `Person '${id}' already exists.` });
 
     // Validate scalar fields via the patch validator, then add relationships separately.
-    const scalarFields = ['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color'];
+    const scalarFields = ['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color', 'sex'];
     const patchCandidate = {};
     for (const k of scalarFields) if (k in body) patchCandidate[k] = body[k];
     const { error, patch } = validatePersonPatch(patchCandidate);
@@ -661,6 +664,43 @@ function createApp() {
     if (!fs.existsSync(full)) return res.status(404).json({ error: 'Document not found.' });
     fs.unlinkSync(full);
     audit(req, 'delete-document', id, { filename: name });
+    res.json({ ok: true });
+  });
+
+  // ---------- default portrait placeholders ----------
+  const DEFAULTS_ROOT = path.join(MEDIA_ROOT, '_defaults');
+  const VALID_SEX_DIRS = new Set(['male', 'female']);
+
+  app.post('/api/defaults/:sex', requireAuth, mutationLimiter, portraitUpload.single('placeholder'), (req, res) => {
+    const sex = req.params.sex;
+    if (!VALID_SEX_DIRS.has(sex)) return res.status(400).json({ error: "sex must be 'male' or 'female'." });
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+
+    const ext = EXT_BY_MIME[req.file.mimetype];
+    const dir = path.join(DEFAULTS_ROOT, sex);
+    fs.mkdirSync(dir, { recursive: true });
+    const filename = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
+    audit(req, 'upload-default', sex, { filename, bytes: req.file.size });
+
+    res.status(201).json({ ok: true, name: filename, path: `${store.MEDIA_DIR}/_defaults/${sex}/${filename}` });
+  });
+
+  app.delete('/api/defaults/:sex/:name', requireAuth, mutationLimiter, (req, res) => {
+    const sex = req.params.sex;
+    const name = req.params.name;
+    if (!VALID_SEX_DIRS.has(sex)) return res.status(400).json({ error: "sex must be 'male' or 'female'." });
+    if (name.includes('/') || name.includes('\\') || name.startsWith('.')) {
+      return res.status(400).json({ error: 'Bad file name.' });
+    }
+    const dir = path.join(DEFAULTS_ROOT, sex);
+    const full = path.join(dir, name);
+    if (!path.resolve(full).startsWith(path.resolve(dir) + path.sep)) {
+      return res.status(400).json({ error: 'Bad file name.' });
+    }
+    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Default not found.' });
+    fs.unlinkSync(full);
+    audit(req, 'delete-default', sex, { filename: name });
     res.json({ ok: true });
   });
 

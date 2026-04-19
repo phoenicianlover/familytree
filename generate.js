@@ -243,6 +243,7 @@ function buildImported({ people, generations, metaOverrides, familyMeta }) {
     outPeople[p.id] = {
       id: p.id,
       name: p.name,
+      sex: (p.sex === 'M' || p.sex === 'F') ? p.sex : null,
       birth: p.birth,
       death: p.death,
       gen: generations[p.id] || 1,

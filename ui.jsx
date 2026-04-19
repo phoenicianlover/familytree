@@ -79,12 +79,15 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
 }
 
 function AdminModal({ currentUser, onClose }) {
+  const { refreshFamily } = React.useContext(AuthContext);
   const [users, setUsers] = React.useState(null);
+  const [defaults, setDefaults] = React.useState({ male: [], female: [] });
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [creating, setCreating] = React.useState({ username: '', password: '' });
   const [resetting, setResetting] = React.useState({});
   const [resetDone, setResetDone] = React.useState({});
+  const [defaultUploading, setDefaultUploading] = React.useState('');
 
   React.useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
@@ -100,7 +103,51 @@ function AdminModal({ currentUser, onClose }) {
     } catch (err) { setError(err.message); }
   }
 
-  React.useEffect(() => { loadUsers(); }, []);
+  async function loadDefaults() {
+    try {
+      const r = await fetch('/api/family', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const j = await r.json();
+      setDefaults(j.defaults || { male: [], female: [] });
+    } catch (err) { /* tolerant */ }
+  }
+
+  React.useEffect(() => { loadUsers(); loadDefaults(); }, []);
+
+  async function uploadDefault(sex, file) {
+    if (!file) return;
+    setDefaultUploading(sex); setError('');
+    try {
+      const fd = new FormData();
+      fd.append('placeholder', file);
+      const r = await fetch(`/api/defaults/${sex}`, {
+        method: 'POST', credentials: 'same-origin', body: fd
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Upload failed (${r.status}).`);
+      }
+      await loadDefaults();
+      await refreshFamily();
+    } catch (err) { setError(err.message); }
+    finally { setDefaultUploading(''); }
+  }
+
+  async function deleteDefault(sex, name) {
+    if (!window.confirm('Remove this default portrait?')) return;
+    setError('');
+    try {
+      const r = await fetch(`/api/defaults/${sex}/${encodeURIComponent(name)}`, {
+        method: 'DELETE', credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Delete failed (${r.status}).`);
+      }
+      await loadDefaults();
+      await refreshFamily();
+    } catch (err) { setError(err.message); }
+  }
 
   async function createUser(e) {
     e.preventDefault();
@@ -225,6 +272,41 @@ function AdminModal({ currentUser, onClose }) {
           </form>
         </div>
 
+        <div className="defaults-section">
+          <div className="users-create-title">Default portraits</div>
+          <div className="defaults-help">Used when a person has no uploaded portrait. Picked by sex.</div>
+          <div className="defaults-group">
+            {['male', 'female'].map(sex => (
+              <div key={sex} className="defaults-col">
+                <div className="defaults-col-label">{sex === 'male' ? 'Male' : 'Female'}</div>
+                <div className="defaults-grid">
+                  {(defaults[sex] || []).map(d => (
+                    <div key={d.name} className="defaults-item">
+                      <img src={d.path} alt="" />
+                      <button
+                        type="button"
+                        className="defaults-remove"
+                        onClick={() => deleteDefault(sex, d.name)}
+                        title="Remove"
+                        aria-label="Remove"
+                      >×</button>
+                    </div>
+                  ))}
+                  <label className={`defaults-add ${defaultUploading === sex ? 'uploading' : ''}`} title={`Add ${sex} default`}>
+                    {defaultUploading === sex ? '…' : '+'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      style={{ display: 'none' }}
+                      onChange={e => { uploadDefault(sex, e.target.files[0]); e.target.value = ''; }}
+                    />
+                  </label>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {error && <div className="modal-error">{error}</div>}
 
         <div className="modal-actions">
@@ -335,7 +417,7 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
 
 function AddPersonModal({ people, onClose, onAdded }) {
   const [form, setForm] = React.useState({
-    name: '', birth: '', death: '', role: '', place: '',
+    name: '', sex: '', birth: '', death: '', role: '', place: '',
     bio: '', narrative: '', parents: [], spouse: ''
   });
   const [busy, setBusy] = React.useState(false);
@@ -374,6 +456,7 @@ function AddPersonModal({ people, onClose, onAdded }) {
       if (!d.ok) throw new Error('Death year must be 0–9999.');
 
       const body = { name: form.name.trim() };
+      if (form.sex === 'M' || form.sex === 'F') body.sex = form.sex;
       if (b.value != null) body.birth = b.value;
       if (d.value != null) body.death = d.value;
       if (form.role.trim()) body.role = form.role.trim();
@@ -427,6 +510,15 @@ function AddPersonModal({ people, onClose, onAdded }) {
               onChange={e => setField('death', e.target.value)} />
           </label>
         </div>
+
+        <label className="modal-field">
+          <span>Sex</span>
+          <select value={form.sex} onChange={e => setField('sex', e.target.value)}>
+            <option value="">— unknown —</option>
+            <option value="M">Male</option>
+            <option value="F">Female</option>
+          </select>
+        </label>
 
         <label className="modal-field">
           <span>Role</span>
@@ -495,7 +587,7 @@ function AddPersonModal({ people, onClose, onAdded }) {
 // Inline click-to-edit for a single person field. When the user is logged in,
 // the passed child becomes clickable; clicking swaps it for an input/textarea
 // with Save/Cancel. PUTs /api/people/:id with { [field]: value } on save.
-function EditableField({ person, field, value, number, multi, placeholder, rows, children }) {
+function EditableField({ person, field, value, number, multi, select, options, placeholder, rows, children }) {
   const { user, refreshFamily } = React.useContext(AuthContext);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState('');
@@ -530,6 +622,8 @@ function EditableField({ person, field, value, number, multi, placeholder, rows,
           if (!Number.isInteger(n) || n < 0 || n > 9999) throw new Error('Year must be 0–9999.');
           body = { [field]: n };
         }
+      } else if (select) {
+        body = { [field]: draft === '' ? null : draft };
       } else {
         if (field === 'name' && !draft.trim()) throw new Error('Name cannot be empty.');
         body = { [field]: draft };
@@ -581,6 +675,19 @@ function EditableField({ person, field, value, number, multi, placeholder, rows,
           disabled={busy}
           rows={rows || 5}
         />
+      ) : select ? (
+        <select
+          ref={inputRef}
+          className="editable-input"
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          disabled={busy}
+        >
+          {(options || []).map(o => (
+            <option key={o.value == null ? 'null' : o.value} value={o.value == null ? '' : o.value}>{o.label}</option>
+          ))}
+        </select>
       ) : (
         <input
           ref={inputRef}
@@ -749,7 +856,7 @@ function TimelineScrubber({ year, setYear, minYear, maxYear, people }) {
   );
 }
 
-function SidePanel({ person, people, onClose, onSelect }) {
+function SidePanel({ person, people, defaults, onClose, onSelect }) {
   if (!person) return null;
   const { user, refreshFamily } = React.useContext(AuthContext);
   const [uploading, setUploading] = React.useState(false);
@@ -936,23 +1043,33 @@ function SidePanel({ person, people, onClose, onSelect }) {
 
       <div className="panel-header">
         <div className="panel-portrait" style={{ borderColor: person.color + '77' }}>
-          {person.photo ? (
-            <img className="panel-real-photo" src={person.photo} alt={person.name} />
-          ) : (person.id.charCodeAt(1) % 2 === 0) ? (
-            <div className="panel-photo" style={{
-              background: `radial-gradient(ellipse at 50% 35%, ${person.color}88, ${person.color}cc 50%, ${person.color}44 100%)`
-            }}>
-              <svg viewBox="0 0 100 100" width="100%" height="100%">
-                <ellipse cx="50" cy="40" rx="18" ry="21" fill={person.color} opacity="0.65"/>
-                <path d="M 18 100 Q 18 70 50 68 Q 82 70 82 100 Z" fill={person.color} opacity="0.65"/>
-              </svg>
-              <div className="panel-initials-overlay">{person.initials}</div>
-            </div>
-          ) : (
-            <div className="panel-monogram" style={{ color: person.color }}>
-              {person.initials}
-            </div>
-          )}
+          {(() => {
+            if (person.photo) {
+              return <img className="panel-real-photo" src={person.photo} alt={person.name} />;
+            }
+            const fallback = window.pickDefaultPortrait && window.pickDefaultPortrait(person, defaults);
+            if (fallback) {
+              return <img className="panel-real-photo panel-default-photo" src={fallback} alt="" />;
+            }
+            if (person.id.charCodeAt(1) % 2 === 0) {
+              return (
+                <div className="panel-photo" style={{
+                  background: `radial-gradient(ellipse at 50% 35%, ${person.color}88, ${person.color}cc 50%, ${person.color}44 100%)`
+                }}>
+                  <svg viewBox="0 0 100 100" width="100%" height="100%">
+                    <ellipse cx="50" cy="40" rx="18" ry="21" fill={person.color} opacity="0.65"/>
+                    <path d="M 18 100 Q 18 70 50 68 Q 82 70 82 100 Z" fill={person.color} opacity="0.65"/>
+                  </svg>
+                  <div className="panel-initials-overlay">{person.initials}</div>
+                </div>
+              );
+            }
+            return (
+              <div className="panel-monogram" style={{ color: person.color }}>
+                {person.initials}
+              </div>
+            );
+          })()}
         </div>
         <div className="panel-meta">
           <EditableField person={person} field="name" value={person.name}>
@@ -978,6 +1095,23 @@ function SidePanel({ person, people, onClose, onSelect }) {
               {person.place || (user ? <span className="field-empty">Add place</span> : '')}
             </div>
           </EditableField>
+          {user && (
+            <EditableField
+              person={person}
+              field="sex"
+              value={person.sex}
+              select
+              options={[
+                { value: null, label: '— unknown —' },
+                { value: 'M', label: 'Male' },
+                { value: 'F', label: 'Female' }
+              ]}
+            >
+              <div className="panel-sex">
+                {person.sex === 'M' ? 'Male' : person.sex === 'F' ? 'Female' : <span className="field-empty">Set sex</span>}
+              </div>
+            </EditableField>
+          )}
           {user && (
             <div className="panel-upload">
               <div className="panel-upload-btns">

@@ -12,10 +12,11 @@ window.FAMILY_DATA = {
     "I1": {
       "id": "I1",
       "name": "Walter Bennett",
+      "sex": "M",
       "birth": 1892,
       "death": 1967,
       "gen": 1,
-      "role": "Railway engineer",
+      "role": "Railway engineer · Canadian Pacific",
       "place": "Edinburgh, Scotland",
       "color": "#4a5a6a",
       "bio": "Emigrated from Edinburgh in 1919 with a bag of tools and a draughting pen.",
@@ -38,6 +39,7 @@ window.FAMILY_DATA = {
     "I2": {
       "id": "I2",
       "name": "Agnes Kinsella",
+      "sex": "F",
       "birth": 1895,
       "death": 1978,
       "gen": 1,
@@ -59,6 +61,7 @@ window.FAMILY_DATA = {
     "I3": {
       "id": "I3",
       "name": "Ruth Bennett",
+      "sex": "F",
       "birth": 1921,
       "death": 2004,
       "gen": 2,
@@ -84,10 +87,11 @@ window.FAMILY_DATA = {
     "I4": {
       "id": "I4",
       "name": "James Oliver",
+      "sex": "M",
       "birth": 1918,
       "death": 1998,
       "gen": 2,
-      "role": "Organist",
+      "role": "Cathedral organist",
       "place": "Halifax, Canada",
       "color": "#3a5a6a",
       "bio": "Played at St.",
@@ -106,6 +110,7 @@ window.FAMILY_DATA = {
     "I5": {
       "id": "I5",
       "name": "Eleanor Oliver",
+      "sex": "F",
       "birth": 1952,
       "death": null,
       "gen": 3,
@@ -130,6 +135,7 @@ window.FAMILY_DATA = {
     "I6": {
       "id": "I6",
       "name": "David Oliver",
+      "sex": "M",
       "birth": 1955,
       "death": 2022,
       "gen": 3,
@@ -152,6 +158,7 @@ window.FAMILY_DATA = {
     "I7": {
       "id": "I7",
       "name": "Nicholas Reed",
+      "sex": "M",
       "birth": 1949,
       "death": null,
       "gen": 3,
@@ -173,6 +180,7 @@ window.FAMILY_DATA = {
     "I8": {
       "id": "I8",
       "name": "Sarah Reed",
+      "sex": "F",
       "birth": 1982,
       "death": null,
       "gen": 4,
@@ -197,6 +205,7 @@ window.FAMILY_DATA = {
     "I9": {
       "id": "I9",
       "name": "Tom Lane",
+      "sex": "M",
       "birth": 1980,
       "death": null,
       "gen": 4,
@@ -218,6 +227,7 @@ window.FAMILY_DATA = {
     "I10": {
       "id": "I10",
       "name": "Clara Reed-Lane",
+      "sex": "F",
       "birth": 2012,
       "death": null,
       "gen": 5,

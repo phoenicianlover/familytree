@@ -10,6 +10,7 @@ function App() {
   const [hasServer, setHasServer] = useState(false);
 
   const people = data.people;
+  const defaults = data.defaults || { male: [], female: [] };
 
   // Year range (empty-safe)
   const years = Object.values(people).flatMap(p => [p.birth, p.death].filter(Boolean));
@@ -138,6 +139,7 @@ function App() {
           searchQuery={searchQuery}
           onSelectPerson={id => setSelectedId(id)}
           showPhotos={true}
+          defaults={defaults}
         />
         <TimelineScrubber
           year={year}
@@ -155,6 +157,7 @@ function App() {
           <SidePanel
             person={selected}
             people={people}
+            defaults={defaults}
             onClose={() => setSelectedId(null)}
             onSelect={id => setSelectedId(id)}
           />

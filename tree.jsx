@@ -2,7 +2,20 @@
 
 const { useRef, useState, useEffect, useMemo, useCallback } = React;
 
-function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, hidden, year, showPhoto }) {
+// Deterministic pick from the admin-uploaded default portraits for the
+// person's sex. Returns null if no sex is recorded or no defaults exist.
+function pickDefaultPortrait(person, defaults) {
+  if (!person || !defaults) return null;
+  const key = person.sex === 'M' ? 'male' : person.sex === 'F' ? 'female' : null;
+  if (!key) return null;
+  const list = defaults[key] || [];
+  if (!list.length) return null;
+  let h = 0;
+  for (let i = 0; i < person.id.length; i++) h = (h * 31 + person.id.charCodeAt(i)) >>> 0;
+  return list[h % list.length].path;
+}
+
+function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, hidden, year, showPhoto, defaults }) {
   const isLiving = person.death == null;
   const isAlive = year >= person.birth && (person.death == null || year <= person.death);
   const isBorn = year >= person.birth;
@@ -25,11 +38,18 @@ function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, h
       onClick={() => onClick(person.id)}
     >
       <div className="node-portrait" style={{ background: person.color + '22', borderColor: person.color + '66' }}>
-        {person.photo ? (
-          <img className="node-real-photo" src={person.photo} alt={person.name} loading="lazy" />
-        ) : showPhoto && (person.id.charCodeAt(1) % 2 === 0)
-          ? <PhotoPlaceholder color={person.color} initials={person.initials} />
-          : <Monogram color={person.color} initials={person.initials} />}
+        {(() => {
+          if (person.photo) {
+            return <img className="node-real-photo" src={person.photo} alt={person.name} loading="lazy" />;
+          }
+          const fallback = pickDefaultPortrait(person, defaults);
+          if (fallback) {
+            return <img className="node-real-photo node-default-photo" src={fallback} alt="" loading="lazy" />;
+          }
+          return showPhoto && (person.id.charCodeAt(1) % 2 === 0)
+            ? <PhotoPlaceholder color={person.color} initials={person.initials} />
+            : <Monogram color={person.color} initials={person.initials} />;
+        })()}
         {!isLiving && <div className="deceased-mark" title={`${person.birth}–${person.death}`} />}
       </div>
       <div className="node-name">{person.name}</div>
@@ -139,7 +159,7 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
   );
 }
 
-function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onSelectPerson, showPhotos }) {
+function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onSelectPerson, showPhotos, defaults }) {
   const viewportRef = useRef(null);
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.75 });
   const [isDragging, setIsDragging] = useState(false);
@@ -284,6 +304,7 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
             hidden={!visibleIds.has(p.id) && year >= p.birth ? true : false}
             year={year}
             showPhoto={showPhotos}
+            defaults={defaults}
           />
         ))}
       </div>
@@ -363,4 +384,4 @@ function ZoomControls({ transform, setTransform, viewportRef, layout }) {
   );
 }
 
-Object.assign(window, { TreeCanvas, PersonNode, Connections, isRelated });
+Object.assign(window, { TreeCanvas, PersonNode, Connections, isRelated, pickDefaultPortrait });
