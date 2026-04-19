@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "generate": "node generate.js",
+    "import-rm": "node import-rootsmagic.js",
     "create-user": "node server.js create-user"
   },
   "dependencies": {

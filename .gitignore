@@ -7,3 +7,11 @@ audit.log
 Test.zip
 .playwright-mcp/
 .agents/
+.rm-import/
+*.7z
+
+# Per-person media (imported from a private source, may be large and/or private).
+# Keep the admin-uploaded default placeholders tracked.
+media/*
+!media/_defaults
+!media/_defaults/**
