@@ -1272,6 +1272,11 @@ button {
 }
 .parent-chip input { display: none; }
 
+.panel-relations-edit {
+  margin-top: 14px;
+  display: flex;
+}
+
 /* ============================================
    Delete person (side panel danger zone)
    ============================================ */

@@ -74,6 +74,104 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
   );
 }
 
+function RelationshipsModal({ person, people, onClose, onSaved }) {
+  const [spouse, setSpouse] = React.useState(person.spouse || '');
+  const [parents, setParents] = React.useState([...(person.parents || [])]);
+  const [children, setChildren] = React.useState([...(person.children || [])]);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  function toggleParent(id) {
+    setParents(ps => ps.includes(id) ? ps.filter(p => p !== id) : (ps.length >= 2 ? ps : [...ps, id]));
+  }
+  function toggleChild(id) {
+    setChildren(cs => cs.includes(id) ? cs.filter(c => c !== id) : [...cs, id]);
+  }
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/relationships`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spouse: spouse || null, parents, children })
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Save failed (${r.status}).`);
+      }
+      await onSaved();
+      onClose();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  const others = Object.values(people)
+    .filter(p => p.id !== person.id)
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal add-person-modal" onSubmit={onSubmit} onClick={e => e.stopPropagation()}>
+        <div className="modal-title">Relations · {person.name}</div>
+
+        <label className="modal-field">
+          <span>Spouse</span>
+          <select value={spouse} onChange={e => setSpouse(e.target.value)}>
+            <option value="">— none —</option>
+            {others.map(p => (
+              <option key={p.id} value={p.id}>{p.name}{p.birth ? ` (${p.birth})` : ''}</option>
+            ))}
+          </select>
+        </label>
+
+        <div className="modal-field">
+          <span>Parents (up to 2)</span>
+          <div className="modal-parent-picker">
+            {others.length === 0 && <span className="field-empty">No other people yet.</span>}
+            {others.map(p => (
+              <label key={p.id} className={`parent-chip ${parents.includes(p.id) ? 'selected' : ''}`}>
+                <input type="checkbox" checked={parents.includes(p.id)} onChange={() => toggleParent(p.id)} />
+                <span>{p.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="modal-field">
+          <span>Children</span>
+          <div className="modal-parent-picker">
+            {others.length === 0 && <span className="field-empty">No other people yet.</span>}
+            {others.map(p => (
+              <label key={p.id} className={`parent-chip ${children.includes(p.id) ? 'selected' : ''}`}>
+                <input type="checkbox" checked={children.includes(p.id)} onChange={() => toggleChild(p.id)} />
+                <span>{p.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {error && <div className="modal-error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="modal-btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="modal-btn primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Save relations'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function AddPersonModal({ people, onClose, onAdded }) {
   const [form, setForm] = React.useState({
     name: '', birth: '', death: '', role: '', place: '',
@@ -498,6 +596,7 @@ function SidePanel({ person, people, onClose, onSelect }) {
   const [removingPortrait, setRemovingPortrait] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState('');
+  const [showRels, setShowRels] = React.useState(false);
   const [photoUploading, setPhotoUploading] = React.useState(false);
   const [photoError, setPhotoError] = React.useState('');
   const [docUploading, setDocUploading] = React.useState(false);
@@ -858,15 +957,28 @@ function SidePanel({ person, people, onClose, onSelect }) {
         </div>
       )}
 
-      {(spouse || parents.length > 0 || children.length > 0 || siblings.length > 0) && (
+      {(spouse || parents.length > 0 || children.length > 0 || siblings.length > 0 || user) && (
         <div className="panel-section">
           <div className="panel-section-label">Relations</div>
-          <div className="relations">
-            {spouse && <RelationRow label="Married to" people={[spouse]} onSelect={onSelect} />}
-            {parents.length > 0 && <RelationRow label="Parents" people={parents} onSelect={onSelect} />}
-            {siblings.length > 0 && <RelationRow label="Siblings" people={siblings} onSelect={onSelect} />}
-            {children.length > 0 && <RelationRow label="Children" people={children} onSelect={onSelect} />}
-          </div>
+          {(spouse || parents.length > 0 || children.length > 0 || siblings.length > 0) && (
+            <div className="relations">
+              {spouse && <RelationRow label="Married to" people={[spouse]} onSelect={onSelect} />}
+              {parents.length > 0 && <RelationRow label="Parents" people={parents} onSelect={onSelect} />}
+              {siblings.length > 0 && <RelationRow label="Siblings" people={siblings} onSelect={onSelect} />}
+              {children.length > 0 && <RelationRow label="Children" people={children} onSelect={onSelect} />}
+            </div>
+          )}
+          {user && (
+            <div className="panel-relations-edit">
+              <button
+                type="button"
+                className="panel-upload-btn"
+                onClick={() => setShowRels(true)}
+              >
+                {(spouse || parents.length > 0 || children.length > 0) ? 'Edit relations' : 'Add relations'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -882,6 +994,15 @@ function SidePanel({ person, people, onClose, onSelect }) {
           </button>
           {deleteError && <div className="panel-upload-error">{deleteError}</div>}
         </div>
+      )}
+
+      {showRels && (
+        <RelationshipsModal
+          person={person}
+          people={people}
+          onClose={() => setShowRels(false)}
+          onSaved={refreshFamily}
+        />
       )}
     </aside>
   );
