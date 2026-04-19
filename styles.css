@@ -752,6 +752,8 @@ button {
 .branch-line path {
   stroke: var(--leaf);
   stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
   fill: none;
   opacity: 0.55;
   transition: all 300ms;

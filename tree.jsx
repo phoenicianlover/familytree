@@ -107,44 +107,59 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
     }
   });
 
-  // Parent-child: organic branching lines
+  // Parent-child: shared horizontal "bus" with vertical stems. One path per
+  // child (sharing the parent stem and bus segment) so highlighting a single
+  // lineage still lights up just one line. Rounded stroke-linejoin in CSS
+  // softens the right-angle corners without needing explicit arcs.
   Object.values(units).forEach(u => {
     if (!u.children.length) return;
-    // Parent anchor: center-bottom of couple unit
     const firstMember = positions[u.members[0]];
     const lastMember = positions[u.members[u.members.length - 1]];
     const parentCX = (firstMember.x + lastMember.x + nodeW) / 2;
     const parentY = firstMember.y + nodeH;
 
-    u.children.forEach(cid => {
+    const childPoints = u.children.map(cid => {
       const cu = units[cid];
-      // Child anchor: the blood member's top-center
       const bloodMemberId = cu.members.find(m => {
         const mp = people[m];
         return mp.parents && mp.parents.length && mp.parents.some(pp => u.members.includes(pp));
       }) || cu.members[0];
-      if (!visibleIds.has(bloodMemberId)) return;
+      if (!visibleIds.has(bloodMemberId)) return null;
       const cp = positions[bloodMemberId];
-      const childCX = cp.x + nodeW / 2;
-      const childY = cp.y;
+      return {
+        cid, bloodId: bloodMemberId,
+        cx: cp.x + nodeW / 2,
+        cy: cp.y
+      };
+    }).filter(Boolean);
+    if (!childPoints.length) return;
 
-      // Organic path — branching: down from parent, slight curve, horizontal hub, down to child.
-      const midY = parentY + (childY - parentY) * 0.55;
-      const d = `M ${parentCX} ${parentY}
-                 C ${parentCX} ${parentY + 40}, ${childCX} ${midY - 20}, ${childCX} ${midY}
-                 L ${childCX} ${childY}`;
+    const childY = childPoints[0].cy;
+    const busY = parentY + (childY - parentY) * 0.55;
 
-      const dim = !visibleIds.has(bloodMemberId);
-      const hot = highlightedIds.has(bloodMemberId) || u.members.some(m => highlightedIds.has(m));
-
+    childPoints.forEach(cp => {
+      const hot = highlightedIds.has(cp.bloodId) || u.members.some(m => highlightedIds.has(m));
+      // Parent stem down to the bus, horizontal over, then vertical down to child.
+      const d = `M ${parentCX} ${parentY} L ${parentCX} ${busY} L ${cp.cx} ${busY} L ${cp.cx} ${childY}`;
       lines.push(
-        <g key={`line-${u.id}-${cid}`} className={`branch-line ${hot ? 'hot' : ''} ${dim ? 'dim' : ''}`}>
+        <g key={`line-${u.id}-${cp.cid}`} className={`branch-line ${hot ? 'hot' : ''}`}>
           <path d={d} />
-          {/* Small leaf decoration at the branch point */}
-          <ellipse cx={childCX} cy={midY - 6} rx="2.5" ry="4" className="leaf-dot" transform={`rotate(${(childCX - parentCX) * 0.2} ${childCX} ${midY - 6})`} />
         </g>
       );
     });
+
+    // Tiny leaf at the parent-to-bus junction — a subtle botanical marker at
+    // the crown of the bus, unique per family rather than per child.
+    lines.push(
+      <ellipse
+        key={`leaf-${u.id}`}
+        cx={parentCX}
+        cy={busY}
+        rx="2.5"
+        ry="3.5"
+        className="leaf-dot"
+      />
+    );
   });
 
   return (
