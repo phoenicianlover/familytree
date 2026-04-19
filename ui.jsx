@@ -333,6 +333,7 @@ function SidePanel({ person, people, onClose, onSelect }) {
   const { user, refreshFamily } = React.useContext(AuthContext);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState('');
+  const [removingPortrait, setRemovingPortrait] = React.useState(false);
   const [photoUploading, setPhotoUploading] = React.useState(false);
   const [photoError, setPhotoError] = React.useState('');
   const [docUploading, setDocUploading] = React.useState(false);
@@ -372,6 +373,26 @@ function SidePanel({ person, people, onClose, onSelect }) {
       setUploadError(err.message);
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function onPortraitRemove() {
+    if (!window.confirm('Remove portrait?')) return;
+    setRemovingPortrait(true); setUploadError('');
+    try {
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}/portrait`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Remove failed (${r.status}).`);
+      }
+      await refreshFamily();
+    } catch (err) {
+      setUploadError(err.message);
+    } finally {
+      setRemovingPortrait(false);
     }
   }
 
@@ -512,14 +533,26 @@ function SidePanel({ person, people, onClose, onSelect }) {
           </EditableField>
           {user && (
             <div className="panel-upload">
-              <button
-                type="button"
-                className="panel-upload-btn"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-              >
-                {uploading ? 'Uploading…' : (person.photo ? 'Change portrait' : 'Add portrait')}
-              </button>
+              <div className="panel-upload-btns">
+                <button
+                  type="button"
+                  className="panel-upload-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading || removingPortrait}
+                >
+                  {uploading ? 'Uploading…' : (person.photo ? 'Change portrait' : 'Add portrait')}
+                </button>
+                {person.photo && (
+                  <button
+                    type="button"
+                    className="panel-upload-btn secondary"
+                    onClick={onPortraitRemove}
+                    disabled={uploading || removingPortrait}
+                  >
+                    {removingPortrait ? 'Removing…' : 'Remove'}
+                  </button>
+                )}
+              </div>
               <input
                 ref={fileInputRef}
                 type="file"

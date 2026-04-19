@@ -446,6 +446,12 @@ button {
    Portrait upload (side panel)
    ============================================ */
 .panel-upload { margin-top: 10px; }
+.panel-upload-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
 .panel-upload-btn {
   font-family: var(--font-ui);
   font-size: 10px;
@@ -457,11 +463,21 @@ button {
   color: var(--ink-mute);
   border-radius: 2px;
   transition: all 180ms;
+  cursor: pointer;
 }
 .panel-upload-btn:hover:not(:disabled) {
   color: var(--ink);
   border-color: var(--ink-mute);
   border-style: solid;
+}
+.panel-upload-btn.secondary {
+  border-style: none;
+  color: var(--ink-faint);
+  padding: 6px 8px;
+}
+.panel-upload-btn.secondary:hover:not(:disabled) {
+  color: #8a3a2a;
+  background: rgba(138, 58, 42, 0.06);
 }
 .panel-upload-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .panel-upload-error {
