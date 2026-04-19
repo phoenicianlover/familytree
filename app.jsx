@@ -169,6 +169,7 @@ function App() {
           setPalette={setPalette}
           setFont={setFont}
           visible={showTweaks}
+          onClose={() => setShowTweaks(false)}
         />
         {showAddPerson && (
           <AddPersonModal

@@ -276,10 +276,10 @@ button {
 /* ============================================
    Auth — header control
    ============================================ */
-.site-auth { display: flex; align-items: center; }
+.site-auth { display: flex; align-items: stretch; }
 .auth-user {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
 }
 .auth-user-name {
@@ -1599,8 +1599,8 @@ button {
    ============================================ */
 .tweaks-panel {
   position: absolute;
-  bottom: 90px;
-  right: 20px;
+  bottom: 130px;
+  left: 20px;
   width: 260px;
   background: var(--bg-paper);
   border: 1px solid var(--rule);
@@ -1609,6 +1609,28 @@ button {
   z-index: 40;
   border-radius: 2px;
   animation: slideIn 300ms cubic-bezier(.2,.7,.2,1);
+}
+.tweaks-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 180ms;
+}
+.tweaks-close:hover {
+  background: var(--bg);
+  color: var(--ink);
 }
 .tweaks-title {
   font-family: var(--font-display);
@@ -1695,11 +1717,14 @@ button {
   color: var(--ink-faint);
 }
 
-/* Tweaks trigger button (floating) */
+/* Tweaks trigger button (floating) — bottom-LEFT so it doesn't collide
+   with the zoom controls at bottom-right. Positioned above the timeline +
+   footer chrome (~112px combined) so the whole button is visible and
+   clickable. */
 .tweaks-trigger {
   position: absolute;
-  bottom: 90px;
-  right: 20px;
+  bottom: 130px;
+  left: 20px;
   width: 42px; height: 42px;
   border-radius: 50%;
   background: var(--bg-paper);

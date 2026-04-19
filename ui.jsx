@@ -1329,7 +1329,13 @@ function RelationRow({ label, people, onSelect }) {
   );
 }
 
-function TweaksPanel({ palette, font, setPalette, setFont, visible }) {
+function TweaksPanel({ palette, font, setPalette, setFont, visible, onClose }) {
+  React.useEffect(() => {
+    if (!visible) return;
+    const onKey = e => { if (e.key === 'Escape') onClose && onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, onClose]);
   if (!visible) return null;
   const palettes = [
     { id: 'sage', label: 'Sage', swatch: ['#e9e4d4', '#6b7a4f', '#4a5238'] },
@@ -1346,6 +1352,15 @@ function TweaksPanel({ palette, font, setPalette, setFont, visible }) {
 
   return (
     <div className="tweaks-panel">
+      {onClose && (
+        <button
+          type="button"
+          className="tweaks-close"
+          onClick={onClose}
+          aria-label="Close tweaks"
+          title="Close tweaks (Esc)"
+        >×</button>
+      )}
       <div className="tweaks-title">Tweaks</div>
       <div className="tweaks-section">
         <div className="tweaks-label">Palette</div>

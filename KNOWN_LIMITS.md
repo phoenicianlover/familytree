@@ -97,3 +97,58 @@ here.
 New visitors default to `ink` when their OS is in dark mode, else `sage`.
 Palette persists in `localStorage` under `ft_palette`. No sync across
 devices.
+
+## Queued for later
+
+Skipped in recent fixes because the visual impact was small relative to
+the fix I was shipping. Listed here so they don't get forgotten.
+
+### Spouse references can be asymmetric
+`enforceBidirectional` in `lib/family-store.js:221-240` propagates
+parent↔child both ways but only patches spouse references in one
+direction. On the Touesnard RootsMagic import, 44 couples have both
+members pointing at parents already in the tree, and 13 spouse-refs
+are asymmetric (`A.spouse = B` but `B.spouse ≠ A`). The layout mostly
+papers over this via its unit-formation heuristic; the remaining
+artifact is that a few couples attach to the "wrong" ancestor side.
+
+- **Why skipped:** hard to fix cleanly without deciding how to handle
+  multi-marriages (a person can validly have two primary spouses across
+  their lifetime). Our data model stores one.
+- **Possible fix:** extend the person record to store a spouses array
+  (ordered by marriage year). Keep `person.spouse` as a derived
+  shortcut to the most recent for back-compat. Layout would pick the
+  spouse that produces the cleanest visual — typically the one with
+  shared children in the tree.
+
+### No defensive non-overlap pass in `layout.js`
+Post-layout there's no final pass that walks each generation row
+left-to-right and forces minimum horizontal separation. After the
+generation fix that shipped, there are no visible collisions on the
+Touesnard tree, but pathological families (sibling set with wildly
+different subtree widths) could still overlap.
+
+- **Why skipped:** not currently visible, and the algorithm would need
+  care to preserve the visually-nice centering that `place()` already
+  does.
+- **Possible fix:** after `place()`, for each generation `g` compute
+  its positioned nodes, sort by x, and bump each one right by the
+  minimum gap it's violating with its predecessor. Cascade downward so
+  children stay under parents.
+
+### Three near-duplicate imported people
+The Touesnard import produced three `(name, parents)` tuples that look
+like the same person entered twice:
+  - `rm186` / `rm264` — both "Marguerite Landry"
+  - `rm380` / `rm382` — both "Joseph Jamin"
+  - `rm540` / `rm541` — both "Pierre Levant"
+
+- **Why skipped:** no visible rendering problem — each is just an
+  extra leaf in a corner of the tree.
+- **Possible fix:** a dedupe pass in `lib/rootsmagic-import.js` that
+  detects exact `(surname, given, parent-id-set)` matches and merges.
+  Safer as opt-in (`--dedupe`) so we don't silently drop records.
+
+### `toRoman` for gens ≥ 9
+Fixed in the generation commit — was hardcoded up to VIII, now handles
+any integer up to 3999. Noting here for completeness.
