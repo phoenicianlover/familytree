@@ -1192,7 +1192,8 @@ function TweaksPanel({ palette, font, setPalette, setFont, visible }) {
     { id: 'sage', label: 'Sage', swatch: ['#e9e4d4', '#6b7a4f', '#4a5238'] },
     { id: 'parchment', label: 'Parchment', swatch: ['#f3ecd9', '#8b6f3f', '#3a2f1f'] },
     { id: 'forest', label: 'Forest', swatch: ['#1d2a1f', '#7a9a6a', '#d8e0c8'] },
-    { id: 'linen', label: 'Linen', swatch: ['#f6f1e7', '#5a6b4a', '#2a2a22'] }
+    { id: 'linen', label: 'Linen', swatch: ['#f6f1e7', '#5a6b4a', '#2a2a22'] },
+    { id: 'ink', label: 'Ink', swatch: ['#161208', '#d4a65a', '#ebe0c8'] }
   ];
   const fonts = [
     { id: 'editorial', label: 'Editorial', sample: 'Aa', desc: 'Serif headings' },

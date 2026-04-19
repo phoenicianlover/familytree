@@ -17,8 +17,12 @@ function App() {
   const minYear = years.length ? Math.min(...years) - 5 : currentYear - 100;
   const maxYear = years.length ? Math.max(currentYear, ...years) : currentYear;
 
-  // Persisted UI state
-  const [palette, setPalette] = useState(() => localStorage.getItem('ft_palette') || 'sage');
+  // Persisted UI state — first-time default honors the OS dark-mode preference
+  const [palette, setPalette] = useState(() => {
+    const saved = localStorage.getItem('ft_palette');
+    if (saved) return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'ink' : 'sage';
+  });
   const [font, setFont] = useState(() => localStorage.getItem('ft_font') || 'editorial');
   const [year, setYear] = useState(() => parseInt(localStorage.getItem('ft_year')) || maxYear);
   const [selectedId, setSelectedId] = useState(() => localStorage.getItem('ft_selected') || null);
