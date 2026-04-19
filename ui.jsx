@@ -10,7 +10,7 @@ const AuthContext = React.createContext({
 });
 window.AuthContext = AuthContext;
 
-function Header({ family, onSearch, searchQuery, onClearSelection }) {
+function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }) {
   const { user, hasServer, logout } = React.useContext(AuthContext);
   const [showLogin, setShowLogin] = React.useState(false);
 
@@ -53,6 +53,9 @@ function Header({ family, onSearch, searchQuery, onClearSelection }) {
           />
           {searchQuery && <button className="search-clear" onClick={() => onSearch('')}>×</button>}
         </div>
+        {user && onAddPerson && (
+          <button className="auth-action" onClick={onAddPerson}>+ Add person</button>
+        )}
         {hasServer && (
           <div className="site-auth">
             {user ? (
@@ -68,6 +71,165 @@ function Header({ family, onSearch, searchQuery, onClearSelection }) {
       </div>
       {showLogin && <LoginModal onClose={() => setShowLogin(false)} />}
     </header>
+  );
+}
+
+function AddPersonModal({ people, onClose, onAdded }) {
+  const [form, setForm] = React.useState({
+    name: '', birth: '', death: '', role: '', place: '',
+    bio: '', narrative: '', parents: [], spouse: ''
+  });
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  function setField(k, v) { setForm(f => ({ ...f, [k]: v })); }
+  function toggleParent(id) {
+    setForm(f => {
+      if (f.parents.includes(id)) return { ...f, parents: f.parents.filter(p => p !== id) };
+      if (f.parents.length >= 2) return f;
+      return { ...f, parents: [...f.parents, id] };
+    });
+  }
+
+  function validYear(s) {
+    if (!s) return { ok: true, value: null };
+    const n = parseInt(s, 10);
+    if (!Number.isInteger(n) || n < 0 || n > 9999) return { ok: false };
+    return { ok: true, value: n };
+  }
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      if (!form.name.trim()) throw new Error('Name is required.');
+      const b = validYear(form.birth.trim());
+      const d = validYear(form.death.trim());
+      if (!b.ok) throw new Error('Birth year must be 0–9999.');
+      if (!d.ok) throw new Error('Death year must be 0–9999.');
+
+      const body = { name: form.name.trim() };
+      if (b.value != null) body.birth = b.value;
+      if (d.value != null) body.death = d.value;
+      if (form.role.trim()) body.role = form.role.trim();
+      if (form.place.trim()) body.place = form.place.trim();
+      if (form.bio.trim()) body.bio = form.bio.trim();
+      if (form.narrative.trim()) body.narrative = form.narrative.trim();
+      if (form.parents.length) body.parents = form.parents;
+      if (form.spouse) body.spouse = form.spouse;
+
+      const r = await fetch('/api/people', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Failed (${r.status}).`);
+      }
+      const j = await r.json();
+      await onAdded(j.person.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sortedPeople = Object.values(people).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal add-person-modal" onSubmit={onSubmit} onClick={e => e.stopPropagation()}>
+        <div className="modal-title">Add a person</div>
+
+        <label className="modal-field">
+          <span>Name</span>
+          <input type="text" autoFocus required value={form.name}
+            onChange={e => setField('name', e.target.value)} />
+        </label>
+
+        <div className="modal-row">
+          <label className="modal-field">
+            <span>Born</span>
+            <input type="text" inputMode="numeric" placeholder="Year" value={form.birth}
+              onChange={e => setField('birth', e.target.value)} />
+          </label>
+          <label className="modal-field">
+            <span>Died</span>
+            <input type="text" inputMode="numeric" placeholder="Blank if living" value={form.death}
+              onChange={e => setField('death', e.target.value)} />
+          </label>
+        </div>
+
+        <label className="modal-field">
+          <span>Role</span>
+          <input type="text" value={form.role} placeholder="Occupation or note"
+            onChange={e => setField('role', e.target.value)} />
+        </label>
+
+        <label className="modal-field">
+          <span>Place</span>
+          <input type="text" value={form.place} placeholder="Where they lived"
+            onChange={e => setField('place', e.target.value)} />
+        </label>
+
+        {sortedPeople.length > 0 && (
+          <label className="modal-field">
+            <span>Spouse</span>
+            <select value={form.spouse} onChange={e => setField('spouse', e.target.value)}>
+              <option value="">— none —</option>
+              {sortedPeople.map(p => (
+                <option key={p.id} value={p.id}>{p.name}{p.birth ? ` (${p.birth})` : ''}</option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {sortedPeople.length > 0 && (
+          <div className="modal-field">
+            <span>Parents (choose up to 2)</span>
+            <div className="modal-parent-picker">
+              {sortedPeople.map(p => (
+                <label key={p.id} className={`parent-chip ${form.parents.includes(p.id) ? 'selected' : ''}`}>
+                  <input type="checkbox" checked={form.parents.includes(p.id)}
+                    onChange={() => toggleParent(p.id)} />
+                  <span>{p.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <label className="modal-field">
+          <span>Bio (short)</span>
+          <input type="text" value={form.bio}
+            onChange={e => setField('bio', e.target.value)} />
+        </label>
+
+        <label className="modal-field">
+          <span>Narrative</span>
+          <textarea rows={4} value={form.narrative}
+            onChange={e => setField('narrative', e.target.value)} />
+        </label>
+
+        {error && <div className="modal-error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="modal-btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="modal-btn primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Add person'}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -334,6 +496,8 @@ function SidePanel({ person, people, onClose, onSelect }) {
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState('');
   const [removingPortrait, setRemovingPortrait] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState('');
   const [photoUploading, setPhotoUploading] = React.useState(false);
   const [photoError, setPhotoError] = React.useState('');
   const [docUploading, setDocUploading] = React.useState(false);
@@ -462,6 +626,29 @@ function SidePanel({ person, people, onClose, onSelect }) {
       setDocError(err.message);
     } finally {
       setDocUploading(false);
+    }
+  }
+
+  async function onDeletePerson() {
+    const ties = (person.parents?.length || 0) + (person.children?.length || 0) + (person.spouse ? 1 : 0);
+    const tieText = ties ? ` This will unlink them from ${ties} connection${ties === 1 ? '' : 's'}.` : '';
+    if (!window.confirm(`Delete ${person.name}?${tieText} This cannot be undone.`)) return;
+    setDeleting(true); setDeleteError('');
+    try {
+      const r = await fetch(`/api/people/${encodeURIComponent(person.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Delete failed (${r.status}).`);
+      }
+      await refreshFamily();
+      onClose();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -680,6 +867,20 @@ function SidePanel({ person, people, onClose, onSelect }) {
             {siblings.length > 0 && <RelationRow label="Siblings" people={siblings} onSelect={onSelect} />}
             {children.length > 0 && <RelationRow label="Children" people={children} onSelect={onSelect} />}
           </div>
+        </div>
+      )}
+
+      {user && (
+        <div className="panel-danger">
+          <button
+            type="button"
+            className="panel-danger-btn"
+            onClick={onDeletePerson}
+            disabled={deleting}
+          >
+            {deleting ? 'Deleting…' : 'Delete this person'}
+          </button>
+          {deleteError && <div className="panel-upload-error">{deleteError}</div>}
         </div>
       )}
     </aside>

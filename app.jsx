@@ -25,6 +25,7 @@ function App() {
   const [filter, setFilter] = useState({ generation: 'all', living: 'all' });
   const [searchQuery, setSearchQuery] = useState('');
   const [showTweaks, setShowTweaks] = useState(false);
+  const [showAddPerson, setShowAddPerson] = useState(false);
 
   useEffect(() => localStorage.setItem('ft_palette', palette), [palette]);
   useEffect(() => localStorage.setItem('ft_font', font), [font]);
@@ -117,6 +118,7 @@ function App() {
           searchQuery={searchQuery}
           onSearch={setSearchQuery}
           onClearSelection={() => setSelectedId(null)}
+          onAddPerson={() => setShowAddPerson(true)}
         />
         <FilterBar filter={filter} setFilter={setFilter} gens={gens} />
         <TreeCanvas
@@ -157,6 +159,18 @@ function App() {
           setFont={setFont}
           visible={showTweaks}
         />
+        {showAddPerson && (
+          <AddPersonModal
+            people={people}
+            onClose={() => setShowAddPerson(false)}
+            onAdded={async id => {
+              await refreshFamily();
+              setSelectedId(id);
+              setShowAddPerson(false);
+            }}
+          />
+        )}
+
         {!showTweaks && (
           <button className="tweaks-trigger" onClick={() => setShowTweaks(true)} title="Open tweaks">
             <svg viewBox="0 0 20 20" width="18" height="18">
