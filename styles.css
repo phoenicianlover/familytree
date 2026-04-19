@@ -1278,6 +1278,123 @@ button {
 }
 
 /* ============================================
+   Admin — user management modal
+   ============================================ */
+.users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.user-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--rule-soft);
+  border-radius: 2px;
+  align-items: center;
+}
+.user-info { min-width: 0; }
+.user-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.user-you {
+  font-family: var(--font-ui);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  color: var(--bg-paper);
+  text-transform: uppercase;
+  padding: 2px 6px;
+  background: var(--accent);
+  border-radius: 10px;
+}
+.user-meta {
+  font-family: var(--font-ui);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+.user-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.user-actions input {
+  padding: 6px 8px;
+  background: var(--bg-paper);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  width: 130px;
+  outline: none;
+}
+.user-actions input:focus { border-color: var(--accent); }
+.user-actions button {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--ink-mute);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 180ms;
+}
+.user-actions button:hover {
+  color: var(--ink);
+  border-color: var(--ink-mute);
+}
+.user-actions .user-delete:hover {
+  color: #8a3a2a;
+  border-color: #8a3a2a;
+  background: rgba(138, 58, 42, 0.05);
+}
+.users-create {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+.users-create-title {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 8px;
+}
+.users-create-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.users-create-form input {
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--ink);
+  outline: none;
+  min-width: 0;
+}
+.users-create-form input:focus { border-color: var(--accent); }
+
+/* ============================================
    Delete person (side panel danger zone)
    ============================================ */
 .panel-danger {

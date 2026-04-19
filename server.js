@@ -257,13 +257,75 @@ function createApp() {
     next();
   }
 
-  // Mutation rate limit (per-IP)
+  // Mutation rate limit (per-IP) — shared by all state-changing endpoints
   const mutationLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 60,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Rate limit exceeded.' }
+  });
+
+  // ---------- user management ----------
+  app.get('/api/users', requireAuth, (_req, res) => {
+    const users = readUsers();
+    const list = Object.entries(users).map(([username, rec]) => ({
+      username,
+      createdAt: rec.createdAt,
+      updatedAt: rec.updatedAt
+    })).sort((a, b) => a.username.localeCompare(b.username));
+    res.json({ users: list });
+  });
+
+  app.post('/api/users', requireAuth, loginLimiter, async (req, res) => {
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'username and password required.' });
+    }
+    const u = username.trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{2,32}$/.test(u)) {
+      return res.status(400).json({ error: 'Username must be 2–32 chars, letters/numbers/._- only.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    if (getUser(u)) return res.status(409).json({ error: `User '${u}' already exists.` });
+    const hash = await bcrypt.hash(password, 12);
+    setUser(u, {
+      username: u, hash,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    audit(req, 'create-user', u);
+    res.status(201).json({ user: { username: u } });
+  });
+
+  app.delete('/api/users/:username', requireAuth, mutationLimiter, (req, res) => {
+    const u = req.params.username.toLowerCase();
+    if (u === req.session.user.username) {
+      return res.status(400).json({ error: "You can't delete the account you're signed in as." });
+    }
+    if (!getUser(u)) return res.status(404).json({ error: 'User not found.' });
+    if (Object.keys(readUsers()).length <= 1) {
+      return res.status(400).json({ error: 'Cannot delete the last user.' });
+    }
+    removeUser(u);
+    audit(req, 'delete-user', u);
+    res.json({ ok: true });
+  });
+
+  app.put('/api/users/:username/password', requireAuth, loginLimiter, async (req, res) => {
+    const u = req.params.username.toLowerCase();
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    const rec = getUser(u);
+    if (!rec) return res.status(404).json({ error: 'User not found.' });
+    const hash = await bcrypt.hash(password, 12);
+    setUser(u, { ...rec, hash, updatedAt: new Date().toISOString() });
+    audit(req, 'reset-password', u);
+    res.json({ ok: true });
   });
 
   // ---------- family data ----------

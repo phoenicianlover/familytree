@@ -13,6 +13,7 @@ window.AuthContext = AuthContext;
 function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }) {
   const { user, hasServer, logout } = React.useContext(AuthContext);
   const [showLogin, setShowLogin] = React.useState(false);
+  const [showAdmin, setShowAdmin] = React.useState(false);
 
   return (
     <header className="site-header">
@@ -60,7 +61,9 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
           <div className="site-auth">
             {user ? (
               <div className="auth-user">
-                <span className="auth-user-name">{user.username}</span>
+                <button className="auth-action" onClick={() => setShowAdmin(true)} title="Manage users">
+                  {user.username}
+                </button>
                 <button className="auth-action" onClick={logout}>Sign out</button>
               </div>
             ) : (
@@ -70,7 +73,165 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
         )}
       </div>
       {showLogin && <LoginModal onClose={() => setShowLogin(false)} />}
+      {showAdmin && user && <AdminModal currentUser={user.username} onClose={() => setShowAdmin(false)} />}
     </header>
+  );
+}
+
+function AdminModal({ currentUser, onClose }) {
+  const [users, setUsers] = React.useState(null);
+  const [error, setError] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [creating, setCreating] = React.useState({ username: '', password: '' });
+  const [resetting, setResetting] = React.useState({});
+  const [resetDone, setResetDone] = React.useState({});
+
+  React.useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function loadUsers() {
+    try {
+      const r = await fetch('/api/users', { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`Failed to load users (${r.status}).`);
+      setUsers((await r.json()).users);
+    } catch (err) { setError(err.message); }
+  }
+
+  React.useEffect(() => { loadUsers(); }, []);
+
+  async function createUser(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const r = await fetch('/api/users', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(creating)
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Failed (${r.status}).`);
+      }
+      setCreating({ username: '', password: '' });
+      await loadUsers();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteUser(username) {
+    if (!window.confirm(`Delete user '${username}'? They will immediately lose access.`)) return;
+    setError('');
+    try {
+      const r = await fetch(`/api/users/${encodeURIComponent(username)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Failed (${r.status}).`);
+      }
+      await loadUsers();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function resetPassword(username) {
+    const newPw = resetting[username];
+    if (!newPw || newPw.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    setError('');
+    try {
+      const r = await fetch(`/api/users/${encodeURIComponent(username)}/password`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: newPw })
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `Failed (${r.status}).`);
+      }
+      setResetting(r => ({ ...r, [username]: '' }));
+      setResetDone(d => ({ ...d, [username]: true }));
+      setTimeout(() => setResetDone(d => ({ ...d, [username]: false })), 2500);
+    } catch (err) { setError(err.message); }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal add-person-modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-title">Users</div>
+
+        {users === null ? (
+          <div className="field-empty">Loading…</div>
+        ) : (
+          <div className="users-list">
+            {users.map(u => (
+              <div key={u.username} className="user-row">
+                <div className="user-info">
+                  <div className="user-name">
+                    {u.username}
+                    {u.username === currentUser && <span className="user-you">you</span>}
+                  </div>
+                  <div className="user-meta">Created {new Date(u.createdAt).toLocaleDateString()}</div>
+                </div>
+                <div className="user-actions">
+                  <input
+                    type="password"
+                    placeholder="New password"
+                    value={resetting[u.username] || ''}
+                    onChange={e => setResetting(r => ({ ...r, [u.username]: e.target.value }))}
+                    autoComplete="new-password"
+                  />
+                  <button type="button" onClick={() => resetPassword(u.username)}>
+                    {resetDone[u.username] ? 'Reset ✓' : 'Reset'}
+                  </button>
+                  {u.username !== currentUser && (
+                    <button type="button" className="user-delete" onClick={() => deleteUser(u.username)}>Delete</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="users-create">
+          <div className="users-create-title">Add new user</div>
+          <form onSubmit={createUser} className="users-create-form">
+            <input
+              type="text"
+              placeholder="Username"
+              value={creating.username}
+              onChange={e => setCreating(c => ({ ...c, username: e.target.value }))}
+              autoComplete="off"
+              required
+            />
+            <input
+              type="password"
+              placeholder="Password (min 8)"
+              value={creating.password}
+              onChange={e => setCreating(c => ({ ...c, password: e.target.value }))}
+              autoComplete="new-password"
+              required
+            />
+            <button type="submit" className="modal-btn primary" disabled={busy}>
+              {busy ? 'Adding…' : 'Add'}
+            </button>
+          </form>
+        </div>
+
+        {error && <div className="modal-error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="modal-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
