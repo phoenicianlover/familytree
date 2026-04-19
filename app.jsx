@@ -44,6 +44,10 @@ function App() {
     document.documentElement.setAttribute('data-font', font);
   }, [palette, font]);
 
+  useEffect(() => {
+    document.title = data.family?.surname ? `The ${data.family.surname} Family` : 'Family Tree';
+  }, [data.family?.surname]);
+
   // ---------- server integration ----------
   const refreshFamily = useCallback(async () => {
     try {
