@@ -52,9 +52,9 @@ function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, h
         })()}
         {!isLiving && <div className="deceased-mark" title={`${person.birth}–${person.death}`} />}
       </div>
-      <div className="node-name">{person.name}</div>
+      <div className="node-name" title={person.name}>{person.name}</div>
       <div className="node-dates">{person.birth}{person.death ? `–${person.death}` : '–'}</div>
-      <div className="node-role">{person.role}</div>
+      <div className="node-role" title={person.role}>{person.role}</div>
     </div>
   );
 }

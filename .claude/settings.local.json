@@ -34,7 +34,10 @@
       "Bash(node import-rootsmagic.js --input \".rm-import/Family Tree Upload Apr 16 2026/Upload Apr 2026.rmtree\" --overwrite)",
       "Bash(node import-rootsmagic.js --input \".rm-import/Family Tree Upload Apr 16 2026/Upload Apr 2026.rmtree\" --overwrite --copy-media --clean-media)",
       "Bash(identify media/rm17/portrait.jpg)",
-      "Bash(node -e \"const b = require\\('fs'\\).readFileSync\\('media/rm17/portrait.jpg'\\); console.log\\('size:', b.length, 'header:', b.slice\\(0,10\\).toString\\('hex'\\)\\)\")"
+      "Bash(node -e \"const b = require\\('fs'\\).readFileSync\\('media/rm17/portrait.jpg'\\); console.log\\('size:', b.length, 'header:', b.slice\\(0,10\\).toString\\('hex'\\)\\)\")",
+      "Bash(node _diag.js)",
+      "Bash(node _diag2.js)",
+      "Bash(node _diag3.js)"
     ]
   }
 }
