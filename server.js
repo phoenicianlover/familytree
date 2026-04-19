@@ -18,6 +18,8 @@ const vm = require('vm');
 
 const express = require('express');
 const session = require('express-session');
+const SQLiteStore = require('better-sqlite3-session-store')(session);
+const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const rateLimit = require('express-rate-limit');
@@ -27,6 +29,7 @@ const store = require('./lib/family-store');
 const ROOT = __dirname;
 const USERS_FILE = path.join(ROOT, 'users.json');
 const SECRET_FILE = path.join(ROOT, '.session-secret');
+const SESSIONS_DB = path.join(ROOT, 'sessions.db');
 const MEDIA_ROOT = path.join(ROOT, store.MEDIA_DIR);
 
 const PORT = parseInt(process.env.PORT || '8765', 10);
@@ -197,12 +200,17 @@ function createApp() {
 
   app.use(express.json({ limit: '1mb' }));
 
+  const sessionDb = new Database(SESSIONS_DB);
   app.use(session({
     name: 'ft.sid',
     secret: getSessionSecret(),
     resave: false,
     saveUninitialized: false,
     rolling: true,
+    store: new SQLiteStore({
+      client: sessionDb,
+      expired: { clear: true, intervalMs: 15 * 60 * 1000 }
+    }),
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
@@ -669,7 +677,7 @@ function createApp() {
 
   // ---------- static files ----------
   app.use((req, res, next) => {
-    if (/^\/(users\.json|\.session-secret|\.env|package(-lock)?\.json|server\.js|generate\.js|audit\.log|family\.json|lib\/.*)$/.test(req.path)) {
+    if (/^\/(users\.json|\.session-secret|sessions\.db|\.env|package(-lock)?\.json|server\.js|generate\.js|audit\.log|family\.json|lib\/.*)$/.test(req.path)) {
       return res.status(404).end();
     }
     next();

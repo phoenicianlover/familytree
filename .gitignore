@@ -1,6 +1,7 @@
 node_modules/
 users.json
 .session-secret
+sessions.db
 audit.log
 .DS_Store
 Test.zip
