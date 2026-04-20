@@ -104,8 +104,7 @@ function main() {
     final = store.mergeImport(existing, imported);
   }
 
-  store.recomputeGenerations(final);
-  store.saveFamily(cwd, final);
+  final = store.saveFamily(cwd, final);
 
   // Static mirror for data.js — needs the media overlay from disk.
   const mirror = store.buildResponse(cwd);

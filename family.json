@@ -1040,7 +1040,7 @@
       "sex": "M",
       "birth": null,
       "death": null,
-      "gen": 11,
+      "gen": 3,
       "role": "",
       "place": "",
       "color": "#5a4a3a",
@@ -1059,7 +1059,7 @@
       "sex": "F",
       "birth": null,
       "death": null,
-      "gen": 11,
+      "gen": 3,
       "role": "",
       "place": "",
       "color": "#4a5a6a",
@@ -1078,7 +1078,7 @@
       "sex": "F",
       "birth": 1893,
       "death": null,
-      "gen": 10,
+      "gen": 2,
       "role": "",
       "place": "Saint-Malo, Ille-et-Vilaine, Bretagne, France",
       "color": "#7a6a5a",
@@ -1266,7 +1266,7 @@
         "rm64",
         "rm65"
       ],
-      "spouse": "rm63",
+      "spouse": null,
       "children": [
         "rm350"
       ]
@@ -1287,7 +1287,7 @@
         "rm66",
         "rm67"
       ],
-      "spouse": "rm62",
+      "spouse": "rm68",
       "children": [
         "rm70",
         "rm350"
@@ -2295,7 +2295,7 @@
         "rm110",
         "rm131"
       ],
-      "spouse": "rm311",
+      "spouse": "rm281",
       "children": [
         "rm312",
         "rm313",
@@ -2692,7 +2692,7 @@
         "rm124",
         "rm134"
       ],
-      "spouse": "rm197",
+      "spouse": null,
       "children": []
     },
     "rm131": {
@@ -3120,6 +3120,7 @@
       "narrative": "",
       "parents": [
         "rm324",
+        "rm325",
         "rm224"
       ],
       "spouse": "rm148",
@@ -3139,7 +3140,7 @@
       "sex": "F",
       "birth": null,
       "death": 1794,
-      "gen": 6,
+      "gen": 3,
       "role": "",
       "place": "Saint-Hélen, Côtes-d'Armor, France",
       "color": "#6b7a4f",
@@ -3149,7 +3150,7 @@
         "rm445",
         "rm446"
       ],
-      "spouse": "rm137",
+      "spouse": "rm443",
       "children": [
         "rm444"
       ]
@@ -4055,7 +4056,7 @@
       "sex": "M",
       "birth": 1888,
       "death": 1937,
-      "gen": 10,
+      "gen": 2,
       "role": "Occupation listed as second maître timonier à bord du \"Courbet,\" (second-mate he",
       "place": "Saint-Malo, Ille-et-Vilaine, Bretagne, France",
       "color": "#5a7a5a",
@@ -4114,7 +4115,7 @@
       "sex": "F",
       "birth": 1916,
       "death": 2001,
-      "gen": 11,
+      "gen": 3,
       "role": "",
       "place": "Saint-Malo, Ille-et-Vilaine, Bretagne, France",
       "color": "#7a5a6a",
@@ -4602,14 +4603,14 @@
       "sex": "F",
       "birth": null,
       "death": null,
-      "gen": 2,
+      "gen": 1,
       "role": "",
       "place": "",
       "color": "#7a6a5a",
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm324",
+      "spouse": null,
       "children": [
         "rm149"
       ]
@@ -6137,7 +6138,7 @@
         "rm288",
         "rm293"
       ],
-      "spouse": "rm303",
+      "spouse": "rm302",
       "children": [
         "rm304",
         "rm306",
@@ -6174,7 +6175,7 @@
       "sex": "F",
       "birth": 1689,
       "death": null,
-      "gen": 4,
+      "gen": 2,
       "role": "",
       "place": "Rennes, Ille-et-Vilaine, France, Bretagne",
       "color": "#8a5a5a",
@@ -6184,7 +6185,7 @@
         "rm329",
         "rm330"
       ],
-      "spouse": "rm301",
+      "spouse": null,
       "children": [
         "rm328"
       ]
@@ -6333,14 +6334,14 @@
       "sex": "F",
       "birth": null,
       "death": null,
-      "gen": 11,
+      "gen": 1,
       "role": "",
       "place": "",
       "color": "#8a6f3b",
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm111",
+      "spouse": null,
       "children": []
     },
     "rm312": {
@@ -6590,9 +6591,8 @@
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm224",
+      "spouse": "rm325",
       "children": [
-        "rm149",
         "rm149"
       ]
     },
@@ -6713,7 +6713,7 @@
       "sex": "M",
       "birth": null,
       "death": null,
-      "gen": 5,
+      "gen": 2,
       "role": "",
       "place": "",
       "color": "#4a6a5a",
@@ -6723,7 +6723,7 @@
         "rm490",
         "rm491"
       ],
-      "spouse": "rm328",
+      "spouse": null,
       "children": []
     },
     "rm332": {
@@ -7304,7 +7304,7 @@
         "rm492",
         "rm493"
       ],
-      "spouse": "rm494",
+      "spouse": "rm361",
       "children": [
         "rm359"
       ]
@@ -8647,7 +8647,7 @@
         "rm124",
         "rm134"
       ],
-      "spouse": "rm439",
+      "spouse": "rm430",
       "children": [
         "rm514",
         "rm515"
@@ -8828,7 +8828,7 @@
       "sex": "M",
       "birth": 1873,
       "death": null,
-      "gen": 10,
+      "gen": 3,
       "role": "Occupation listed as propriétaire (property owner) in 1923 marriage registry ent",
       "place": "Saint-Malo, Ille-et-Vilaine, Bretagne, France",
       "color": "#5a6a7a",
@@ -8838,7 +8838,7 @@
         "rm516",
         "rm517"
       ],
-      "spouse": "rm429",
+      "spouse": null,
       "children": []
     },
     "rm440": {
@@ -8908,7 +8908,7 @@
       "sex": "M",
       "birth": 1735,
       "death": 1783,
-      "gen": 6,
+      "gen": 3,
       "role": "",
       "place": "Saint-Père-Marc-en-Poulet, Ille-et-Vilaine, Bretagne, France",
       "color": "#8a6f3b",
@@ -8926,7 +8926,7 @@
       "sex": "F",
       "birth": 1778,
       "death": null,
-      "gen": 7,
+      "gen": 4,
       "role": "",
       "place": "Saint-Père-Marc-en-Poulet, Ille-et-Vilaine, Bretagne, France",
       "color": "#6b7a4f",
@@ -9169,14 +9169,14 @@
       "sex": "F",
       "birth": null,
       "death": null,
-      "gen": 11,
+      "gen": 1,
       "role": "",
       "place": "",
       "color": "#3a5a6a",
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm454",
+      "spouse": null,
       "children": []
     },
     "rm458": {
@@ -9858,14 +9858,14 @@
       "sex": "F",
       "birth": null,
       "death": null,
-      "gen": 2,
+      "gen": 1,
       "role": "",
       "place": "",
       "color": "#5a7a5a",
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm360",
+      "spouse": null,
       "children": []
     },
     "rm495": {
@@ -10006,14 +10006,14 @@
       "sex": "F",
       "birth": 1758,
       "death": null,
-      "gen": 6,
+      "gen": 1,
       "role": "",
       "place": "Erquy, Côtes-d'Armor, France",
       "color": "#7a6a4a",
       "bio": "",
       "narrative": "",
       "parents": [],
-      "spouse": "rm374",
+      "spouse": null,
       "children": []
     },
     "rm503": {
@@ -10585,7 +10585,7 @@
       "sex": "M",
       "birth": 1884,
       "death": null,
-      "gen": 10,
+      "gen": 3,
       "role": "",
       "place": "Saint-Servan, Ille-et-Vilaine, Bretagne, France",
       "color": "#5a5a7a",
@@ -10595,7 +10595,7 @@
         "rm581",
         "rm582"
       ],
-      "spouse": "rm523",
+      "spouse": null,
       "children": []
     },
     "rm534": {
@@ -10619,7 +10619,7 @@
       "name": "Jean Marie Alain Touenart",
       "sex": "M",
       "birth": 1874,
-      "death": 1915,
+      "death": 1924,
       "gen": 10,
       "role": "",
       "place": "Saint-Servan, Ille-et-Vilaine, Bretagne, France",

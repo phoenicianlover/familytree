@@ -1,20 +1,19 @@
-// server.js — Express app + auth + edit API for the family tree.
+// server.js - Express app + auth + edit API for the family tree.
 //
 // Modes:
-//   node server.js                         → start HTTP server
-//   node server.js create-user <username>  → create or reset a user (prompts for password)
-//   node server.js list-users              → list users
-//   node server.js delete-user <username>  → delete a user
+//   node server.js                         -> start HTTP server
+//   node server.js create-user <username>  -> create or reset a user (prompts for password)
+//   node server.js list-users              -> list users
+//   node server.js delete-user <username>  -> delete a user
 //
 // Env:
-//   PORT           — default 8765
-//   NODE_ENV       — if 'production', cookies set Secure + trust proxy enabled
-//   SESSION_SECRET — override; otherwise read/written from .session-secret
+//   PORT           -> default 8765
+//   NODE_ENV       -> if 'production', cookies set Secure + trust proxy enabled
+//   SESSION_SECRET -> override; otherwise read/written from .session-secret
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const vm = require('vm');
 
 const express = require('express');
 const session = require('express-session');
@@ -34,6 +33,20 @@ const MEDIA_ROOT = path.join(ROOT, store.MEDIA_DIR);
 
 const PORT = parseInt(process.env.PORT || '8765', 10);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DUMMY_BCRYPT_HASH = '$2a$12$C6UzMDM.H6dfI/f/IKcEe.6St3oFQfGd1YQ8KcS9bMtbZr6SO9vTe';
+const PUBLIC_FILES = new Map([
+  ['/styles.css', 'styles.css'],
+  ['/layout.js', 'layout.js'],
+  ['/tree.jsx', 'tree.jsx'],
+  ['/ui.jsx', 'ui.jsx'],
+  ['/app.jsx', 'app.jsx'],
+  ['/data.js', 'data.js']
+]);
+const DOC_EXTS = new Set([
+  '.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic',
+  '.tif', '.tiff', '.txt', '.md', '.doc', '.docx', '.rtf'
+]);
 
 // ---------- users store (JSON file) ----------
 function readUsers() {
@@ -41,17 +54,21 @@ function readUsers() {
   try { return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')); }
   catch (e) { console.error('Corrupt users.json:', e.message); process.exit(1); }
 }
+
 function writeUsers(users) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2) + '\n', { mode: 0o600 });
 }
+
 function getUser(username) {
   return readUsers()[username.toLowerCase()] || null;
 }
+
 function setUser(username, record) {
   const users = readUsers();
   users[username.toLowerCase()] = record;
   writeUsers(users);
 }
+
 function removeUser(username) {
   const users = readUsers();
   delete users[username.toLowerCase()];
@@ -62,45 +79,64 @@ function removeUser(username) {
 function getSessionSecret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   if (fs.existsSync(SECRET_FILE)) return fs.readFileSync(SECRET_FILE, 'utf8').trim();
-  const s = crypto.randomBytes(48).toString('hex');
-  fs.writeFileSync(SECRET_FILE, s, { mode: 0o600 });
-  console.log('Generated new session secret → .session-secret');
-  return s;
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(SECRET_FILE, secret, { mode: 0o600 });
+  console.log('Generated new session secret -> .session-secret');
+  return secret;
 }
 
 // ---------- validation helpers ----------
-const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // no leading _, reserved for system dirs
-const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-
-function badId(id) { return !ID_RE.test(id); }
+function badId(id) { return !store.isValidPersonId(id); }
 
 function sanitizeFilename(name) {
-  // Strip path parts, leave base; replace unsafe chars.
   const base = path.basename(name).replace(/[^A-Za-z0-9._ \-()]/g, '_');
   return base.slice(0, 180);
+}
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
 }
 
 function validatePersonPatch(patch) {
   const allowed = new Set(['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color', 'sex']);
   const out = {};
-  for (const [k, v] of Object.entries(patch || {})) {
-    if (!allowed.has(k)) return { error: `Unknown field: ${k}` };
-    if (k === 'birth' || k === 'death') {
-      if (v !== null && !(Number.isInteger(v) && v >= 0 && v <= 9999)) return { error: `${k} must be an integer or null.` };
-      out[k] = v;
-    } else if (k === 'color') {
-      if (v !== null && v !== '' && !COLOR_RE.test(v)) return { error: 'color must be a #RRGGBB hex.' };
-      out[k] = v || null;
-    } else if (k === 'sex') {
-      if (v !== null && v !== 'M' && v !== 'F') return { error: "sex must be 'M', 'F', or null." };
-      out[k] = v;
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (!allowed.has(key)) return { error: `Unknown field: ${key}` };
+    if (key === 'birth' || key === 'death') {
+      if (value !== null && !(Number.isInteger(value) && value >= 0 && value <= 9999)) {
+        return { error: `${key} must be an integer or null.` };
+      }
+      out[key] = value;
+    } else if (key === 'color') {
+      if (value !== null && value !== '' && !COLOR_RE.test(value)) return { error: 'color must be a #RRGGBB hex.' };
+      out[key] = value || null;
+    } else if (key === 'sex') {
+      if (value !== null && value !== 'M' && value !== 'F') return { error: "sex must be 'M', 'F', or null." };
+      out[key] = value;
     } else {
-      if (typeof v !== 'string') return { error: `${k} must be a string.` };
-      if (k === 'name' && v.trim() === '') return { error: 'name cannot be empty.' };
-      out[k] = v;
+      if (typeof value !== 'string') return { error: `${key} must be a string.` };
+      if (key === 'name' && value.trim() === '') return { error: 'name cannot be empty.' };
+      out[key] = value;
     }
   }
   return { patch: out };
+}
+
+function validateDocumentName(originalName) {
+  const base = sanitizeFilename(originalName || 'document');
+  const ext = path.extname(base).toLowerCase();
+  if (!DOC_EXTS.has(ext)) throw httpError(400, 'Unsupported document type.');
+  return base;
+}
+
+function isSafeChildPath(rootDir, fullPath) {
+  return path.resolve(fullPath).startsWith(path.resolve(rootDir) + path.sep);
+}
+
+function setNoCache(res, filePath) {
+  if (/\.(html|js|jsx|css)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
 }
 
 // ---------- CLI: create-user / list-users / delete-user ----------
@@ -150,10 +186,10 @@ async function cliCreateUser(username) {
   if (!username) { console.error('Usage: node server.js create-user <username>'); process.exit(1); }
   username = username.trim().toLowerCase();
   if (!/^[a-z0-9_.-]{2,32}$/.test(username)) {
-    console.error('Username must be 2–32 chars, letters/numbers/._- only.'); process.exit(1);
+    console.error('Username must be 2-32 chars, letters/numbers/._- only.'); process.exit(1);
   }
   const existing = getUser(username);
-  if (existing) console.log(`User '${username}' already exists — resetting password.`);
+  if (existing) console.log(`User '${username}' already exists - resetting password.`);
   const envPw = process.env.FAMILY_TREE_PW;
   const pw = envPw || await promptPassword('Password: ');
   if (pw.length < 8) { console.error('Password must be at least 8 characters.'); process.exit(1); }
@@ -161,11 +197,12 @@ async function cliCreateUser(username) {
   if (pw !== pw2) { console.error('Passwords do not match.'); process.exit(1); }
   const hash = await bcrypt.hash(pw, 12);
   setUser(username, {
-    username, hash,
+    username,
+    hash,
     createdAt: existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   });
-  console.log(`✓ User '${username}' saved.`);
+  console.log(`Saved user '${username}'.`);
   process.exit(0);
 }
 
@@ -173,7 +210,7 @@ function cliListUsers() {
   const users = readUsers();
   const names = Object.keys(users).sort();
   if (!names.length) { console.log('(no users)'); process.exit(0); }
-  for (const n of names) console.log(`${n}\tcreated ${users[n].createdAt}`);
+  for (const name of names) console.log(`${name}\tcreated ${users[name].createdAt}`);
   process.exit(0);
 }
 
@@ -182,7 +219,7 @@ function cliDeleteUser(username) {
   username = username.trim().toLowerCase();
   if (!getUser(username)) { console.error(`No such user: ${username}`); process.exit(1); }
   removeUser(username);
-  console.log(`✓ Deleted user '${username}'.`);
+  console.log(`Deleted user '${username}'.`);
   process.exit(0);
 }
 
@@ -190,7 +227,8 @@ function cliDeleteUser(username) {
 function audit(req, action, target, extra) {
   store.appendAudit(ROOT, {
     user: req.session?.user?.username || null,
-    action, target,
+    action,
+    target,
     ...(extra || {})
   });
 }
@@ -222,6 +260,85 @@ function createApp() {
     }
   }));
 
+  let familyRevision = 0;
+  let mediaRevision = 0;
+  let defaultsRevision = 0;
+  let mutationQueue = Promise.resolve();
+  let familyCache = { key: null, payload: null };
+
+  function bumpFamilyRevision() {
+    familyRevision++;
+    familyCache = { key: null, payload: null };
+  }
+
+  function bumpMediaRevision() {
+    mediaRevision++;
+    familyCache = { key: null, payload: null };
+  }
+
+  function bumpDefaultsRevision() {
+    defaultsRevision++;
+    familyCache = { key: null, payload: null };
+  }
+
+  function getCachedFamilyResponse() {
+    const key = [store.familyMtime(ROOT), familyRevision, mediaRevision, defaultsRevision].join(':');
+    if (familyCache.key !== key) {
+      familyCache = { key, payload: store.buildResponse(ROOT) };
+    }
+    return familyCache.payload;
+  }
+
+  function runQueuedMutation(work) {
+    const task = mutationQueue.then(() => work());
+    mutationQueue = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  function loadCurrentFamily() {
+    return store.finalizeFamilyData(store.loadFamily(ROOT));
+  }
+
+  function saveCurrentFamily(data) {
+    try {
+      const saved = store.saveFamily(ROOT, data);
+      bumpFamilyRevision();
+      return saved;
+    } catch (err) {
+      if (/Invalid family graph|Invalid person id/i.test(err.message)) {
+        throw httpError(400, err.message);
+      }
+      throw err;
+    }
+  }
+
+  function requireAuth(req, res, next) {
+    if (!req.session.user) return res.status(401).json({ error: 'Authentication required.' });
+    next();
+  }
+
+  function personDir(id) { return path.join(MEDIA_ROOT, id); }
+
+  function personResponse(data, id) {
+    return store.buildPersonResponse(ROOT, data, id);
+  }
+
+  function assertPersonExists(res, id) {
+    const data = loadCurrentFamily();
+    if (!data.people[id]) {
+      res.status(404).json({ error: 'Unknown person.' });
+      return false;
+    }
+    return true;
+  }
+
+  function sendPublicFile(fileName) {
+    return (_req, res) => {
+      setNoCache(res, fileName);
+      res.sendFile(path.join(ROOT, fileName));
+    };
+  }
+
   // ---------- auth ----------
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -236,39 +353,37 @@ function createApp() {
     res.json({ user: null });
   });
 
-  app.post('/api/auth/login', loginLimiter, async (req, res) => {
-    const { username, password } = req.body || {};
-    if (typeof username !== 'string' || typeof password !== 'string') {
-      return res.status(400).json({ error: 'Missing credentials.' });
-    }
-    const record = getUser(username);
-    const hash = record?.hash || '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalid';
-    const ok = await bcrypt.compare(password, hash);
-    if (!record || !ok) return res.status(401).json({ error: 'Invalid username or password.' });
+  app.post('/api/auth/login', loginLimiter, async (req, res, next) => {
+    try {
+      const { username, password } = req.body || {};
+      if (typeof username !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({ error: 'Missing credentials.' });
+      }
+      const record = getUser(username);
+      const ok = await bcrypt.compare(password, record?.hash || DUMMY_BCRYPT_HASH);
+      if (!record || !ok) return res.status(401).json({ error: 'Invalid username or password.' });
 
-    req.session.regenerate(err => {
-      if (err) return res.status(500).json({ error: 'Login failed.' });
-      req.session.user = { username: record.username };
-      audit(req, 'login', record.username);
-      res.json({ user: { username: record.username } });
-    });
+      req.session.regenerate(err => {
+        if (err) return next(httpError(500, 'Login failed.'));
+        req.session.user = { username: record.username };
+        audit(req, 'login', record.username);
+        res.json({ user: { username: record.username } });
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    const u = req.session.user?.username;
+    const username = req.session.user?.username;
     req.session.destroy(() => {
       res.clearCookie('ft.sid');
-      if (u) store.appendAudit(ROOT, { user: u, action: 'logout', target: u });
+      if (username) store.appendAudit(ROOT, { user: username, action: 'logout', target: username });
       res.json({ ok: true });
     });
   });
 
-  function requireAuth(req, res, next) {
-    if (!req.session.user) return res.status(401).json({ error: 'Authentication required.' });
-    next();
-  }
-
-  // Mutation rate limit (per-IP) — shared by all state-changing endpoints
+  // ---------- rate limits ----------
   const mutationLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 60,
@@ -293,213 +408,212 @@ function createApp() {
     if (typeof username !== 'string' || typeof password !== 'string') {
       return res.status(400).json({ error: 'username and password required.' });
     }
-    const u = username.trim().toLowerCase();
-    if (!/^[a-z0-9_.-]{2,32}$/.test(u)) {
-      return res.status(400).json({ error: 'Username must be 2–32 chars, letters/numbers/._- only.' });
+    const user = username.trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{2,32}$/.test(user)) {
+      return res.status(400).json({ error: 'Username must be 2-32 chars, letters/numbers/._- only.' });
     }
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-    }
-    if (getUser(u)) return res.status(409).json({ error: `User '${u}' already exists.` });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    if (getUser(user)) return res.status(409).json({ error: `User '${user}' already exists.` });
     const hash = await bcrypt.hash(password, 12);
-    setUser(u, {
-      username: u, hash,
+    setUser(user, {
+      username: user,
+      hash,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     });
-    audit(req, 'create-user', u);
-    res.status(201).json({ user: { username: u } });
+    audit(req, 'create-user', user);
+    res.status(201).json({ user: { username: user } });
   });
 
   app.delete('/api/users/:username', requireAuth, mutationLimiter, (req, res) => {
-    const u = req.params.username.toLowerCase();
-    if (u === req.session.user.username) {
+    const user = req.params.username.toLowerCase();
+    if (user === req.session.user.username) {
       return res.status(400).json({ error: "You can't delete the account you're signed in as." });
     }
-    if (!getUser(u)) return res.status(404).json({ error: 'User not found.' });
+    if (!getUser(user)) return res.status(404).json({ error: 'User not found.' });
     if (Object.keys(readUsers()).length <= 1) {
       return res.status(400).json({ error: 'Cannot delete the last user.' });
     }
-    removeUser(u);
-    audit(req, 'delete-user', u);
+    removeUser(user);
+    audit(req, 'delete-user', user);
     res.json({ ok: true });
   });
 
   app.put('/api/users/:username/password', requireAuth, loginLimiter, async (req, res) => {
-    const u = req.params.username.toLowerCase();
+    const user = req.params.username.toLowerCase();
     const { password } = req.body || {};
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
-    const rec = getUser(u);
-    if (!rec) return res.status(404).json({ error: 'User not found.' });
+    const record = getUser(user);
+    if (!record) return res.status(404).json({ error: 'User not found.' });
     const hash = await bcrypt.hash(password, 12);
-    setUser(u, { ...rec, hash, updatedAt: new Date().toISOString() });
-    audit(req, 'reset-password', u);
+    setUser(user, { ...record, hash, updatedAt: new Date().toISOString() });
+    audit(req, 'reset-password', user);
     res.json({ ok: true });
   });
 
   // ---------- family data ----------
-  app.get('/api/family', (_req, res) => {
-    try { res.json(store.buildResponse(ROOT)); }
-    catch (e) { console.error(e); res.status(500).json({ error: 'Failed to load family data.' }); }
+  app.get('/api/family', (_req, res, next) => {
+    try { res.json(getCachedFamilyResponse()); }
+    catch (err) { next(err); }
   });
 
   // ---------- person: update / create / delete ----------
-  app.put('/api/people/:id', requireAuth, mutationLimiter, (req, res) => {
+  app.put('/api/people/:id', requireAuth, mutationLimiter, (req, res, next) => {
     const id = req.params.id;
     if (badId(id)) return res.status(400).json({ error: 'Bad person id.' });
 
     const { error, patch } = validatePersonPatch(req.body);
     if (error) return res.status(400).json({ error });
 
-    const data = store.loadFamily(ROOT);
-    const person = data.people[id];
-    if (!person) return res.status(404).json({ error: 'Unknown person.' });
+    runQueuedMutation(async () => {
+      const data = loadCurrentFamily();
+      const person = data.people[id];
+      if (!person) throw httpError(404, 'Unknown person.');
 
-    const before = {};
-    for (const k of Object.keys(patch)) before[k] = person[k];
-    Object.assign(person, patch);
-
-    store.saveFamily(ROOT, data);
-    audit(req, 'update-person', id, { changes: patch });
-
-    const resp = store.buildResponse(ROOT);
-    res.json({ person: resp.people[id] });
+      Object.assign(person, patch);
+      const saved = saveCurrentFamily(data);
+      audit(req, 'update-person', id, { changes: patch });
+      return { person: personResponse(saved, id) };
+    }).then(payload => res.json(payload)).catch(next);
   });
 
-  app.post('/api/people', requireAuth, mutationLimiter, (req, res) => {
+  app.post('/api/people', requireAuth, mutationLimiter, (req, res, next) => {
     const body = req.body || {};
     if (typeof body.name !== 'string' || body.name.trim() === '') {
       return res.status(400).json({ error: 'name is required.' });
     }
 
-    const data = store.loadFamily(ROOT);
+    runQueuedMutation(async () => {
+      const data = loadCurrentFamily();
+      const id = (typeof body.id === 'string' && body.id.trim()) ? body.id.trim() : store.nextPersonId(data.people);
+      if (badId(id)) throw httpError(400, 'Bad person id.');
+      if (data.people[id]) throw httpError(409, `Person '${id}' already exists.`);
 
-    const id = (typeof body.id === 'string' && body.id.trim()) ? body.id.trim() : store.nextPersonId(data.people);
-    if (badId(id)) return res.status(400).json({ error: 'Bad person id.' });
-    if (data.people[id]) return res.status(409).json({ error: `Person '${id}' already exists.` });
+      const scalarFields = ['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color', 'sex'];
+      const patchCandidate = {};
+      for (const key of scalarFields) if (key in body) patchCandidate[key] = body[key];
+      const { error, patch } = validatePersonPatch(patchCandidate);
+      if (error) throw httpError(400, error);
 
-    // Validate scalar fields via the patch validator, then add relationships separately.
-    const scalarFields = ['name', 'bio', 'narrative', 'role', 'place', 'birth', 'death', 'color', 'sex'];
-    const patchCandidate = {};
-    for (const k of scalarFields) if (k in body) patchCandidate[k] = body[k];
-    const { error, patch } = validatePersonPatch(patchCandidate);
-    if (error) return res.status(400).json({ error });
+      const parents = Array.isArray(body.parents)
+        ? body.parents.filter(value => typeof value === 'string' && data.people[value])
+        : [];
+      const spouse = (typeof body.spouse === 'string' && data.people[body.spouse]) ? body.spouse : null;
 
-    // Relationships
-    const parents = Array.isArray(body.parents) ? body.parents.filter(x => typeof x === 'string' && data.people[x]) : [];
-    const spouse = (typeof body.spouse === 'string' && data.people[body.spouse]) ? body.spouse : null;
+      data.people[id] = {
+        id,
+        ...patch,
+        parents,
+        spouse,
+        children: [],
+        bio: patch.bio || '',
+        narrative: patch.narrative || '',
+        role: patch.role || '',
+        place: patch.place || '',
+        color: patch.color || store.DEFAULT_COLOR
+      };
 
-    data.people[id] = {
-      id, ...patch,
-      parents, spouse, children: []
-    };
+      if (spouse) {
+        const prior = data.people[spouse].spouse;
+        if (prior && data.people[prior] && prior !== id) data.people[prior].spouse = null;
+        data.people[spouse].spouse = id;
+      }
 
-    // Fill in non-set scalar defaults
-    if (data.people[id].bio == null) data.people[id].bio = '';
-    if (data.people[id].narrative == null) data.people[id].narrative = '';
-    if (data.people[id].role == null) data.people[id].role = '';
-    if (data.people[id].place == null) data.people[id].place = '';
-    if (data.people[id].color == null) data.people[id].color = '#6b7a4f';
-
-    store.enforceBidirectional(data);
-    store.recomputeGenerations(data);
-    store.saveFamily(ROOT, data);
-    audit(req, 'create-person', id, { name: body.name });
-
-    const resp = store.buildResponse(ROOT);
-    res.status(201).json({ person: resp.people[id] });
+      const saved = saveCurrentFamily(data);
+      audit(req, 'create-person', id, { name: body.name });
+      return { person: personResponse(saved, id) };
+    }).then(payload => res.status(201).json(payload)).catch(next);
   });
 
-  app.delete('/api/people/:id', requireAuth, mutationLimiter, (req, res) => {
+  app.delete('/api/people/:id', requireAuth, mutationLimiter, (req, res, next) => {
     const id = req.params.id;
     if (badId(id)) return res.status(400).json({ error: 'Bad person id.' });
 
-    const data = store.loadFamily(ROOT);
-    if (!data.people[id]) return res.status(404).json({ error: 'Unknown person.' });
+    runQueuedMutation(async () => {
+      const data = loadCurrentFamily();
+      if (!data.people[id]) throw httpError(404, 'Unknown person.');
 
-    const snapshot = { name: data.people[id].name };
-    delete data.people[id];
-    store.scrubReferences(data, id);
-    store.recomputeGenerations(data);
-    store.saveFamily(ROOT, data);
-    audit(req, 'delete-person', id, snapshot);
-
-    res.json({ ok: true });
+      const snapshot = { name: data.people[id].name };
+      delete data.people[id];
+      store.scrubReferences(data, id);
+      saveCurrentFamily(data);
+      audit(req, 'delete-person', id, snapshot);
+      return { ok: true };
+    }).then(payload => res.json(payload)).catch(next);
   });
 
   // ---------- relationships ----------
-  app.put('/api/people/:id/relationships', requireAuth, mutationLimiter, (req, res) => {
+  app.put('/api/people/:id/relationships', requireAuth, mutationLimiter, (req, res, next) => {
     const id = req.params.id;
     if (badId(id)) return res.status(400).json({ error: 'Bad person id.' });
 
-    const data = store.loadFamily(ROOT);
-    const person = data.people[id];
-    if (!person) return res.status(404).json({ error: 'Unknown person.' });
+    runQueuedMutation(async () => {
+      const data = loadCurrentFamily();
+      const person = data.people[id];
+      if (!person) throw httpError(404, 'Unknown person.');
 
-    const body = req.body || {};
-    const before = { spouse: person.spouse, parents: [...(person.parents || [])], children: [...(person.children || [])] };
+      const body = req.body || {};
+      const before = {
+        spouse: person.spouse,
+        parents: [...(person.parents || [])],
+        children: [...(person.children || [])]
+      };
 
-    // spouse
-    if ('spouse' in body) {
-      const sp = body.spouse;
-      if (sp != null && (typeof sp !== 'string' || !data.people[sp])) {
-        return res.status(400).json({ error: 'spouse must be an existing person id or null.' });
-      }
-      // Detach old bidirectional link
-      if (person.spouse && data.people[person.spouse]) data.people[person.spouse].spouse = null;
-      person.spouse = sp || null;
-      if (sp) {
-        // Detach the new spouse's prior partner
-        if (data.people[sp].spouse && data.people[sp].spouse !== id) {
-          data.people[data.people[sp].spouse].spouse = null;
+      if ('spouse' in body) {
+        const spouse = body.spouse;
+        if (spouse != null && (typeof spouse !== 'string' || !data.people[spouse] || spouse === id)) {
+          throw httpError(400, 'spouse must be an existing person id or null.');
         }
-        data.people[sp].spouse = id;
-      }
-    }
-
-    // parents (array of ids)
-    if ('parents' in body) {
-      if (!Array.isArray(body.parents)) return res.status(400).json({ error: 'parents must be an array.' });
-      const invalid = body.parents.find(x => typeof x !== 'string' || !data.people[x]);
-      if (invalid !== undefined) return res.status(400).json({ error: `Unknown parent id: ${invalid}` });
-      // Remove from old parents' children lists
-      for (const oldP of (person.parents || [])) {
-        if (data.people[oldP]) {
-          data.people[oldP].children = (data.people[oldP].children || []).filter(c => c !== id);
+        if (person.spouse && data.people[person.spouse]) data.people[person.spouse].spouse = null;
+        person.spouse = spouse || null;
+        if (spouse) {
+          const prior = data.people[spouse].spouse;
+          if (prior && prior !== id && data.people[prior]) data.people[prior].spouse = null;
+          data.people[spouse].spouse = id;
         }
       }
-      person.parents = [...body.parents];
-      for (const np of body.parents) {
-        data.people[np].children = data.people[np].children || [];
-        if (!data.people[np].children.includes(id)) data.people[np].children.push(id);
-      }
-    }
 
-    // children (array of ids) — handled symmetrically
-    if ('children' in body) {
-      if (!Array.isArray(body.children)) return res.status(400).json({ error: 'children must be an array.' });
-      const invalid = body.children.find(x => typeof x !== 'string' || !data.people[x]);
-      if (invalid !== undefined) return res.status(400).json({ error: `Unknown child id: ${invalid}` });
-      for (const oldC of (person.children || [])) {
-        if (data.people[oldC]) {
-          data.people[oldC].parents = (data.people[oldC].parents || []).filter(p => p !== id);
+      if ('parents' in body) {
+        if (!Array.isArray(body.parents)) throw httpError(400, 'parents must be an array.');
+        const invalid = body.parents.find(value => typeof value !== 'string' || !data.people[value] || value === id);
+        if (invalid !== undefined) throw httpError(400, `Unknown parent id: ${invalid}`);
+        for (const oldParent of (person.parents || [])) {
+          if (data.people[oldParent]) {
+            data.people[oldParent].children = (data.people[oldParent].children || []).filter(childId => childId !== id);
+          }
+        }
+        person.parents = [...body.parents];
+        for (const parentId of body.parents) {
+          data.people[parentId].children = data.people[parentId].children || [];
+          if (!data.people[parentId].children.includes(id)) data.people[parentId].children.push(id);
         }
       }
-      person.children = [...body.children];
-      for (const nc of body.children) {
-        data.people[nc].parents = data.people[nc].parents || [];
-        if (!data.people[nc].parents.includes(id)) data.people[nc].parents.push(id);
+
+      if ('children' in body) {
+        if (!Array.isArray(body.children)) throw httpError(400, 'children must be an array.');
+        const invalid = body.children.find(value => typeof value !== 'string' || !data.people[value] || value === id);
+        if (invalid !== undefined) throw httpError(400, `Unknown child id: ${invalid}`);
+        for (const oldChild of (person.children || [])) {
+          if (data.people[oldChild]) {
+            data.people[oldChild].parents = (data.people[oldChild].parents || []).filter(parentId => parentId !== id);
+          }
+        }
+        person.children = [...body.children];
+        for (const childId of body.children) {
+          data.people[childId].parents = data.people[childId].parents || [];
+          if (!data.people[childId].parents.includes(id)) data.people[childId].parents.push(id);
+        }
       }
-    }
 
-    store.recomputeGenerations(data);
-    store.saveFamily(ROOT, data);
-    audit(req, 'update-relationships', id, { before, after: { spouse: person.spouse, parents: person.parents, children: person.children } });
-
-    const resp = store.buildResponse(ROOT);
-    res.json({ person: resp.people[id] });
+      const saved = saveCurrentFamily(data);
+      audit(req, 'update-relationships', id, {
+        before,
+        after: { spouse: saved.people[id].spouse, parents: saved.people[id].parents, children: saved.people[id].children }
+      });
+      return { person: personResponse(saved, id) };
+    }).then(payload => res.json(payload)).catch(next);
   });
 
   // ---------- media uploads ----------
@@ -528,26 +642,18 @@ function createApp() {
     }
   });
 
-  // Documents: allow anything up to 50MB, block executables.
   const docUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 50 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
-      const name = file.originalname || '';
-      if (/\.(exe|bat|cmd|com|scr|msi|ps1|sh|js|vbs|jar|app|dll)$/i.test(name)) {
-        return cb(new Error('Executable files are not allowed.'));
+      try {
+        validateDocumentName(file.originalname || 'document');
+        cb(null, true);
+      } catch (err) {
+        cb(err);
       }
-      cb(null, true);
     }
   });
-
-  function personDir(id) { return path.join(MEDIA_ROOT, id); }
-
-  function assertPersonExists(res, id) {
-    const data = store.loadFamily(ROOT);
-    if (!data.people[id]) { res.status(404).json({ error: 'Unknown person.' }); return false; }
-    return true;
-  }
 
   // Portrait: upload, replace, delete
   app.post('/api/people/:id/portrait', requireAuth, mutationLimiter, portraitUpload.single('portrait'), (req, res) => {
@@ -561,13 +667,12 @@ function createApp() {
     fs.mkdirSync(dir, { recursive: true });
     for (const name of fs.readdirSync(dir)) {
       if (/^portrait\./i.test(name)) {
-        try { fs.unlinkSync(path.join(dir, name)); } catch {}
+        try { fs.unlinkSync(path.join(dir, name)); } catch (_e) {}
       }
     }
-    const outPath = path.join(dir, `portrait${ext}`);
-    fs.writeFileSync(outPath, req.file.buffer);
+    fs.writeFileSync(path.join(dir, `portrait${ext}`), req.file.buffer);
+    bumpMediaRevision();
     audit(req, 'upload-portrait', id, { bytes: req.file.size, ext });
-
     res.json({ ok: true, path: `${store.MEDIA_DIR}/${id}/portrait${ext}` });
   });
 
@@ -579,10 +684,11 @@ function createApp() {
     if (fs.existsSync(dir)) {
       for (const name of fs.readdirSync(dir)) {
         if (/^portrait\./i.test(name)) {
-          try { fs.unlinkSync(path.join(dir, name)); } catch {}
+          try { fs.unlinkSync(path.join(dir, name)); } catch (_e) {}
         }
       }
     }
+    bumpMediaRevision();
     audit(req, 'delete-portrait', id);
     res.json({ ok: true });
   });
@@ -597,11 +703,11 @@ function createApp() {
     const ext = EXT_BY_MIME[req.file.mimetype];
     const dir = path.join(personDir(id), 'photos');
     fs.mkdirSync(dir, { recursive: true });
-    const filename = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
-    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
-    audit(req, 'upload-photo', id, { filename, bytes: req.file.size });
-
-    res.status(201).json({ ok: true, path: `${store.MEDIA_DIR}/${id}/photos/${filename}`, name: filename });
+    const fileName = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
+    fs.writeFileSync(path.join(dir, fileName), req.file.buffer);
+    bumpMediaRevision();
+    audit(req, 'upload-photo', id, { filename: fileName, bytes: req.file.size });
+    res.status(201).json({ ok: true, path: `${store.MEDIA_DIR}/${id}/photos/${fileName}`, name: fileName });
   });
 
   app.delete('/api/people/:id/photos/:name', requireAuth, mutationLimiter, (req, res) => {
@@ -612,14 +718,12 @@ function createApp() {
     if (name.includes('/') || name.includes('\\') || name.startsWith('.')) {
       return res.status(400).json({ error: 'Bad file name.' });
     }
-    const full = path.join(personDir(id), 'photos', name);
-    // Ensure the resolved path is actually under the photos dir (defense-in-depth)
     const photosRoot = path.join(personDir(id), 'photos');
-    if (!path.resolve(full).startsWith(path.resolve(photosRoot) + path.sep)) {
-      return res.status(400).json({ error: 'Bad file name.' });
-    }
-    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Photo not found.' });
-    fs.unlinkSync(full);
+    const fullPath = path.join(photosRoot, name);
+    if (!isSafeChildPath(photosRoot, fullPath)) return res.status(400).json({ error: 'Bad file name.' });
+    if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'Photo not found.' });
+    fs.unlinkSync(fullPath);
+    bumpMediaRevision();
     audit(req, 'delete-photo', id, { filename: name });
     res.json({ ok: true });
   });
@@ -633,8 +737,8 @@ function createApp() {
 
     const dir = path.join(personDir(id), 'documents');
     fs.mkdirSync(dir, { recursive: true });
-    // Preserve a friendly-ish filename while avoiding collisions
-    let base = sanitizeFilename(req.file.originalname || 'document');
+
+    const base = validateDocumentName(req.file.originalname || 'document');
     let finalName = base;
     let n = 1;
     while (fs.existsSync(path.join(dir, finalName))) {
@@ -642,9 +746,10 @@ function createApp() {
       const stem = base.slice(0, base.length - ext.length);
       finalName = `${stem}-${n++}${ext}`;
     }
-    fs.writeFileSync(path.join(dir, finalName), req.file.buffer);
-    audit(req, 'upload-document', id, { filename: finalName, bytes: req.file.size });
 
+    fs.writeFileSync(path.join(dir, finalName), req.file.buffer);
+    bumpMediaRevision();
+    audit(req, 'upload-document', id, { filename: finalName, bytes: req.file.size });
     res.status(201).json({ ok: true, name: finalName, path: `${store.MEDIA_DIR}/${id}/documents/${finalName}` });
   });
 
@@ -657,12 +762,11 @@ function createApp() {
       return res.status(400).json({ error: 'Bad file name.' });
     }
     const docsRoot = path.join(personDir(id), 'documents');
-    const full = path.join(docsRoot, name);
-    if (!path.resolve(full).startsWith(path.resolve(docsRoot) + path.sep)) {
-      return res.status(400).json({ error: 'Bad file name.' });
-    }
-    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Document not found.' });
-    fs.unlinkSync(full);
+    const fullPath = path.join(docsRoot, name);
+    if (!isSafeChildPath(docsRoot, fullPath)) return res.status(400).json({ error: 'Bad file name.' });
+    if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'Document not found.' });
+    fs.unlinkSync(fullPath);
+    bumpMediaRevision();
     audit(req, 'delete-document', id, { filename: name });
     res.json({ ok: true });
   });
@@ -679,11 +783,11 @@ function createApp() {
     const ext = EXT_BY_MIME[req.file.mimetype];
     const dir = path.join(DEFAULTS_ROOT, sex);
     fs.mkdirSync(dir, { recursive: true });
-    const filename = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
-    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
-    audit(req, 'upload-default', sex, { filename, bytes: req.file.size });
-
-    res.status(201).json({ ok: true, name: filename, path: `${store.MEDIA_DIR}/_defaults/${sex}/${filename}` });
+    const fileName = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
+    fs.writeFileSync(path.join(dir, fileName), req.file.buffer);
+    bumpDefaultsRevision();
+    audit(req, 'upload-default', sex, { filename: fileName, bytes: req.file.size });
+    res.status(201).json({ ok: true, name: fileName, path: `${store.MEDIA_DIR}/_defaults/${sex}/${fileName}` });
   });
 
   app.delete('/api/defaults/:sex/:name', requireAuth, mutationLimiter, (req, res) => {
@@ -694,42 +798,45 @@ function createApp() {
       return res.status(400).json({ error: 'Bad file name.' });
     }
     const dir = path.join(DEFAULTS_ROOT, sex);
-    const full = path.join(dir, name);
-    if (!path.resolve(full).startsWith(path.resolve(dir) + path.sep)) {
-      return res.status(400).json({ error: 'Bad file name.' });
-    }
-    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Default not found.' });
-    fs.unlinkSync(full);
+    const fullPath = path.join(dir, name);
+    if (!isSafeChildPath(dir, fullPath)) return res.status(400).json({ error: 'Bad file name.' });
+    if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'Default not found.' });
+    fs.unlinkSync(fullPath);
+    bumpDefaultsRevision();
     audit(req, 'delete-default', sex, { filename: name });
     res.json({ ok: true });
   });
 
-  // Multer errors → JSON
-  app.use((err, _req, res, next) => {
-    if (err instanceof multer.MulterError || /Unsupported image type|Executable files/.test(err?.message || '')) {
-      return res.status(400).json({ error: err.message });
-    }
-    next(err);
-  });
-
-  // Root → the main HTML file
-  app.get('/', (_req, res) => res.sendFile(path.join(ROOT, 'Family Tree.html')));
-
-  // ---------- static files ----------
-  app.use((req, res, next) => {
-    if (/^\/(users\.json|\.session-secret|sessions\.db|\.env|package(-lock)?\.json|server\.js|generate\.js|audit\.log|family\.json|lib\/.*)$/.test(req.path)) {
-      return res.status(404).end();
-    }
-    next();
-  });
-  app.use(express.static(ROOT, {
-    extensions: ['html'],
+  // ---------- public files ----------
+  app.use('/media', express.static(MEDIA_ROOT, {
     setHeaders: (res, filePath) => {
-      if (/\.(html|js|jsx|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+      if (filePath.includes(`${path.sep}documents${path.sep}`)) {
+        const fileName = path.basename(filePath).replace(/"/g, '');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      }
     }
   }));
 
+  app.get('/', sendPublicFile('Family Tree.html'));
+  for (const [routePath, fileName] of PUBLIC_FILES) app.get(routePath, sendPublicFile(fileName));
+
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+
+  // API errors -> JSON
+  app.use((err, req, res, next) => {
+    if (!req.path.startsWith('/api')) return next(err);
+    if (res.headersSent) return next(err);
+    if (err instanceof multer.MulterError) return res.status(400).json({ error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (/Unsupported image type|Unsupported document type/i.test(err?.message || '')) {
+      return res.status(400).json({ error: err.message });
+    }
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error.' });
+  });
+
+  app.use((_req, res) => res.status(404).end());
 
   return app;
 }
@@ -746,9 +853,9 @@ async function main() {
     console.log(`Family Tree server on http://localhost:${PORT}`);
     console.log(`  NODE_ENV=${process.env.NODE_ENV || 'development'}`);
     if (!Object.keys(readUsers()).length) {
-      console.log('  (no users yet — create one with: node server.js create-user <name>)');
+      console.log('  (no users yet - create one with: node server.js create-user <name>)');
     }
   });
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+main().catch(err => { console.error(err); process.exit(1); });

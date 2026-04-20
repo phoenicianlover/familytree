@@ -131,9 +131,11 @@ function buildRecords(gedcom) {
     else if (node.tag === 'FAM' && node.xref) fams[node.xref] = node;
   }
 
+  const personIdByXref = buildGedcomIdMap(indis);
+
   const people = {};
   for (const [xref, node] of Object.entries(indis)) {
-    const id = xref.replace(/@/g, '');
+    const id = personIdByXref[xref];
     const nameNode = find(node, 'NAME');
     const { display: name, surname } = extractName(nameNode ? nameNode.value : '');
 
@@ -168,13 +170,13 @@ function buildRecords(gedcom) {
   for (const [xref, node] of Object.entries(fams)) {
     const husb = (find(node, 'HUSB') || {}).value || null;
     const wife = (find(node, 'WIFE') || {}).value || null;
-    const children = findAll(node, 'CHIL').map(n => n.value.replace(/@/g, ''));
+    const children = findAll(node, 'CHIL').map(n => personIdByXref[n.value]).filter(Boolean);
     const marr = find(node, 'MARR');
     const marrYear = marr ? extractYear((find(marr, 'DATE') || {}).value) : null;
     families[xref] = {
       xref,
-      husband: husb ? husb.replace(/@/g, '') : null,
-      wife: wife ? wife.replace(/@/g, '') : null,
+      husband: husb ? (personIdByXref[husb] || null) : null,
+      wife: wife ? (personIdByXref[wife] || null) : null,
       children, marriageYear: marrYear
     };
   }
@@ -210,6 +212,24 @@ function buildRecords(gedcom) {
   }
 
   return { people, families };
+}
+
+function buildGedcomIdMap(individuals) {
+  const used = new Set();
+  const mapping = {};
+  let fallback = 1;
+
+  for (const xref of Object.keys(individuals)) {
+    const raw = xref.replace(/@/g, '');
+    let id = raw;
+    if (!store.isValidPersonId(id) || used.has(id)) {
+      do { id = `g${fallback++}`; } while (used.has(id));
+    }
+    mapping[xref] = id;
+    used.add(id);
+  }
+
+  return mapping;
 }
 
 // ---------- narrative / bio derivation ----------
@@ -277,11 +297,8 @@ function main() {
   const gedcom = parseGedcom(fs.readFileSync(inputPath, 'utf8'));
   const { people: gedPeople } = buildRecords(gedcom);
 
-  // Use shared generation computation so server + generator stay in sync.
-  const generations = store.computeGenerations(gedPeople);
-
   console.log(`→ reading per-person meta overrides from ${path.relative(cwd, mediaPath)}/`);
-  const metaOverrides = readPersonMetaOverrides(args.media, Object.keys(gedPeople));
+  const metaOverrides = readPersonMetaOverrides(mediaPath, Object.keys(gedPeople));
 
   let familyMeta = null;
   if (fs.existsSync(familyMetaPath)) {
@@ -289,7 +306,12 @@ function main() {
     catch (e) { console.warn(`  ! bad ${args.family}: ${e.message}`); }
   }
 
-  const imported = buildImported({ people: gedPeople, generations, metaOverrides, familyMeta });
+  const imported = buildImported({
+    people: gedPeople,
+    generations: store.computeGenerations(gedPeople),
+    metaOverrides,
+    familyMeta
+  });
 
   // Merge with existing or overwrite
   let final;
@@ -304,7 +326,7 @@ function main() {
   }
 
   // Persist canonical (no media) + mirror (with media overlay)
-  store.saveFamily(cwd, final);
+  final = store.saveFamily(cwd, final);
 
   // For the data.js mirror, overlay live media so static mode still sees portraits.
   const mirror = store.buildResponse(cwd);

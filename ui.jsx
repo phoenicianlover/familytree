@@ -6,14 +6,121 @@ const AuthContext = React.createContext({
   hasServer: false,
   login: async () => ({ ok: false, error: 'not wired' }),
   logout: async () => {},
-  refreshFamily: async () => {}
+  refreshFamily: async () => {},
+  defaults: { male: [], female: [] },
+  replacePersonLocal: () => {},
+  patchPersonLocal: () => {},
+  removePersonLocal: () => {},
+  patchDefaultsLocal: () => {}
 });
 window.AuthContext = AuthContext;
 
-function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }) {
+function prettyFieldLabel(field) {
+  return ({
+    name: 'name',
+    birth: 'birth year',
+    death: 'death year',
+    role: 'role',
+    place: 'place',
+    sex: 'sex',
+    bio: 'short bio',
+    narrative: 'story'
+  })[field] || field;
+}
+
+function focusableElements(container) {
+  if (!container) return [];
+  return [...container.querySelectorAll(
+    'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter(el => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+}
+
+function activateWithKeyboard(e, callback) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  callback();
+}
+
+function ModalShell({ title, onClose, className, children, contentTag = 'div', initialFocusRef, ...contentProps }) {
+  const ContentTag = contentTag;
+  const titleId = React.useId();
+  const dialogRef = React.useRef(null);
+  const openerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    openerRef.current = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = window.requestAnimationFrame(() => {
+      const target = initialFocusRef?.current || focusableElements(dialogRef.current)[0] || dialogRef.current;
+      target?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      if (openerRef.current && openerRef.current.focus) openerRef.current.focus();
+    };
+  }, []);
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const focusables = focusableElements(dialogRef.current);
+    if (!focusables.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <ContentTag
+        {...contentProps}
+        ref={dialogRef}
+        className={`modal ${className || ''}`.trim()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={e => e.stopPropagation()}
+        onKeyDown={onKeyDown}
+        tabIndex={-1}
+      >
+        <div id={titleId} className="modal-title">{title}</div>
+        {children}
+      </ContentTag>
+    </div>
+  );
+}
+
+function Header({
+  family,
+  onSearch,
+  onSearchSubmit,
+  searchQuery,
+  searchResultCount,
+  activeSearchIndex,
+  onClearSelection,
+  onAddPerson
+}) {
   const { user, hasServer, logout } = React.useContext(AuthContext);
   const [showLogin, setShowLogin] = React.useState(false);
   const [showAdmin, setShowAdmin] = React.useState(false);
+  const searchStatus = searchQuery
+    ? (searchResultCount ? `${activeSearchIndex >= 0 ? activeSearchIndex + 1 : 0}/${searchResultCount}` : '0')
+    : '';
 
   return (
     <header className="site-header">
@@ -41,19 +148,28 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
         </div>
       </div>
       <div className="site-header-right">
-        <div className="site-search">
-          <svg viewBox="0 0 16 16" width="14" height="14" className="search-icon">
-            <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.4"/>
-            <line x1="11" y1="11" x2="14" y2="14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
-          </svg>
+        <form
+          className="site-search"
+          onSubmit={e => {
+            e.preventDefault();
+            onSearchSubmit?.();
+          }}
+        >
+          <button type="submit" className="search-submit" aria-label="Find next match" title="Find next match">
+            <svg viewBox="0 0 16 16" width="14" height="14" className="search-icon">
+              <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.4"/>
+              <line x1="11" y1="11" x2="14" y2="14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
+            </svg>
+          </button>
           <input
             type="text"
             value={searchQuery}
             onChange={e => onSearch(e.target.value)}
-            placeholder="Search the family…"
+            placeholder="Search the family..."
           />
-          {searchQuery && <button className="search-clear" onClick={() => onSearch('')}>×</button>}
-        </div>
+          {searchStatus && <div className="search-status" aria-live="polite">{searchStatus}</div>}
+          {searchQuery && <button type="button" className="search-clear" onClick={() => onSearch('')}>&times;</button>}
+        </form>
         {user && onAddPerson && (
           <button className="auth-action" onClick={onAddPerson}>+ Add person</button>
         )}
@@ -77,23 +193,15 @@ function Header({ family, onSearch, searchQuery, onClearSelection, onAddPerson }
     </header>
   );
 }
-
 function AdminModal({ currentUser, onClose }) {
-  const { refreshFamily } = React.useContext(AuthContext);
+  const { defaults, patchDefaultsLocal } = React.useContext(AuthContext);
   const [users, setUsers] = React.useState(null);
-  const [defaults, setDefaults] = React.useState({ male: [], female: [] });
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [creating, setCreating] = React.useState({ username: '', password: '' });
   const [resetting, setResetting] = React.useState({});
   const [resetDone, setResetDone] = React.useState({});
   const [defaultUploading, setDefaultUploading] = React.useState('');
-
-  React.useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function loadUsers() {
     try {
@@ -103,16 +211,7 @@ function AdminModal({ currentUser, onClose }) {
     } catch (err) { setError(err.message); }
   }
 
-  async function loadDefaults() {
-    try {
-      const r = await fetch('/api/family', { credentials: 'same-origin' });
-      if (!r.ok) return;
-      const j = await r.json();
-      setDefaults(j.defaults || { male: [], female: [] });
-    } catch (err) { /* tolerant */ }
-  }
-
-  React.useEffect(() => { loadUsers(); loadDefaults(); }, []);
+  React.useEffect(() => { loadUsers(); }, []);
 
   async function uploadDefault(sex, file) {
     if (!file) return;
@@ -127,8 +226,11 @@ function AdminModal({ currentUser, onClose }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Upload failed (${r.status}).`);
       }
-      await loadDefaults();
-      await refreshFamily();
+      const j = await r.json();
+      patchDefaultsLocal(current => ({
+        ...current,
+        [sex]: [...(current[sex] || []), { name: j.name, path: j.path }].sort((a, b) => a.name.localeCompare(b.name))
+      }));
     } catch (err) { setError(err.message); }
     finally { setDefaultUploading(''); }
   }
@@ -144,8 +246,10 @@ function AdminModal({ currentUser, onClose }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Delete failed (${r.status}).`);
       }
-      await loadDefaults();
-      await refreshFamily();
+      patchDefaultsLocal(current => ({
+        ...current,
+        [sex]: (current[sex] || []).filter(item => item.name !== name)
+      }));
     } catch (err) { setError(err.message); }
   }
 
@@ -210,9 +314,7 @@ function AdminModal({ currentUser, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal add-person-modal" onClick={e => e.stopPropagation()}>
-        <div className="modal-title">Users</div>
+    <ModalShell title="Users" onClose={onClose} className="add-person-modal">
 
         {users === null ? (
           <div className="field-empty">Loading…</div>
@@ -312,8 +414,7 @@ function AdminModal({ currentUser, onClose }) {
         <div className="modal-actions">
           <button type="button" className="modal-btn" onClick={onClose}>Close</button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -323,12 +424,7 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
   const [children, setChildren] = React.useState([...(person.children || [])]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
-
-  React.useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const spouseInputRef = React.useRef(null);
 
   function toggleParent(id) {
     setParents(ps => ps.includes(id) ? ps.filter(p => p !== id) : (ps.length >= 2 ? ps : [...ps, id]));
@@ -362,13 +458,11 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal add-person-modal" onSubmit={onSubmit} onClick={e => e.stopPropagation()}>
-        <div className="modal-title">Relations · {person.name}</div>
+      <ModalShell title={`Relations · ${person.name}`} onClose={onClose} className="add-person-modal" contentTag="form" onSubmit={onSubmit}>
 
         <label className="modal-field">
           <span>Spouse</span>
-          <select value={spouse} onChange={e => setSpouse(e.target.value)}>
+          <select ref={spouseInputRef} value={spouse} onChange={e => setSpouse(e.target.value)}>
             <option value="">— none —</option>
             {others.map(p => (
               <option key={p.id} value={p.id}>{p.name}{p.birth ? ` (${p.birth})` : ''}</option>
@@ -381,7 +475,14 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
           <div className="modal-parent-picker">
             {others.length === 0 && <span className="field-empty">No other people yet.</span>}
             {others.map(p => (
-              <label key={p.id} className={`parent-chip ${parents.includes(p.id) ? 'selected' : ''}`}>
+              <label
+                key={p.id}
+                className={`parent-chip ${parents.includes(p.id) ? 'selected' : ''}`}
+                tabIndex={0}
+                role="checkbox"
+                aria-checked={parents.includes(p.id)}
+                onKeyDown={e => activateWithKeyboard(e, () => toggleParent(p.id))}
+              >
                 <input type="checkbox" checked={parents.includes(p.id)} onChange={() => toggleParent(p.id)} />
                 <span>{p.name}</span>
               </label>
@@ -394,7 +495,14 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
           <div className="modal-parent-picker">
             {others.length === 0 && <span className="field-empty">No other people yet.</span>}
             {others.map(p => (
-              <label key={p.id} className={`parent-chip ${children.includes(p.id) ? 'selected' : ''}`}>
+              <label
+                key={p.id}
+                className={`parent-chip ${children.includes(p.id) ? 'selected' : ''}`}
+                tabIndex={0}
+                role="checkbox"
+                aria-checked={children.includes(p.id)}
+                onKeyDown={e => activateWithKeyboard(e, () => toggleChild(p.id))}
+              >
                 <input type="checkbox" checked={children.includes(p.id)} onChange={() => toggleChild(p.id)} />
                 <span>{p.name}</span>
               </label>
@@ -410,8 +518,7 @@ function RelationshipsModal({ person, people, onClose, onSaved }) {
             {busy ? 'Saving…' : 'Save relations'}
           </button>
         </div>
-      </form>
-    </div>
+      </ModalShell>
   );
 }
 
@@ -422,12 +529,7 @@ function AddPersonModal({ people, onClose, onAdded }) {
   });
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
-
-  React.useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const nameInputRef = React.useRef(null);
 
   function setField(k, v) { setForm(f => ({ ...f, [k]: v })); }
   function toggleParent(id) {
@@ -488,13 +590,11 @@ function AddPersonModal({ people, onClose, onAdded }) {
   const sortedPeople = Object.values(people).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal add-person-modal" onSubmit={onSubmit} onClick={e => e.stopPropagation()}>
-        <div className="modal-title">Add a person</div>
+      <ModalShell title="Add a person" onClose={onClose} className="add-person-modal" contentTag="form" onSubmit={onSubmit} initialFocusRef={nameInputRef}>
 
         <label className="modal-field">
           <span>Name</span>
-          <input type="text" autoFocus required value={form.name}
+          <input ref={nameInputRef} type="text" required value={form.name}
             onChange={e => setField('name', e.target.value)} />
         </label>
 
@@ -549,7 +649,14 @@ function AddPersonModal({ people, onClose, onAdded }) {
             <span>Parents (choose up to 2)</span>
             <div className="modal-parent-picker">
               {sortedPeople.map(p => (
-                <label key={p.id} className={`parent-chip ${form.parents.includes(p.id) ? 'selected' : ''}`}>
+                <label
+                  key={p.id}
+                  className={`parent-chip ${form.parents.includes(p.id) ? 'selected' : ''}`}
+                  tabIndex={0}
+                  role="checkbox"
+                  aria-checked={form.parents.includes(p.id)}
+                  onKeyDown={e => activateWithKeyboard(e, () => toggleParent(p.id))}
+                >
                   <input type="checkbox" checked={form.parents.includes(p.id)}
                     onChange={() => toggleParent(p.id)} />
                   <span>{p.name}</span>
@@ -579,8 +686,7 @@ function AddPersonModal({ people, onClose, onAdded }) {
             {busy ? 'Saving…' : 'Add person'}
           </button>
         </div>
-      </form>
-    </div>
+      </ModalShell>
   );
 }
 
@@ -588,16 +694,22 @@ function AddPersonModal({ people, onClose, onAdded }) {
 // the passed child becomes clickable; clicking swaps it for an input/textarea
 // with Save/Cancel. PUTs /api/people/:id with { [field]: value } on save.
 function EditableField({ person, field, value, number, multi, select, options, placeholder, rows, children }) {
-  const { user, refreshFamily } = React.useContext(AuthContext);
+  const { user, replacePersonLocal } = React.useContext(AuthContext);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
   const inputRef = React.useRef(null);
+  const triggerRef = React.useRef(null);
+
+  function restoreFocus() {
+    window.requestAnimationFrame(() => triggerRef.current?.focus());
+  }
 
   function startEdit(e) {
     if (!user) return;
     if (e && e.stopPropagation) e.stopPropagation();
+    if (e?.currentTarget) triggerRef.current = e.currentTarget;
     setDraft(value == null ? '' : String(value));
     setError('');
     setEditing(true);
@@ -638,13 +750,19 @@ function EditableField({ person, field, value, number, multi, select, options, p
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Save failed (${r.status}).`);
       }
-      await refreshFamily();
+      const j = await r.json();
+      if (j.person) replacePersonLocal(j.person);
       setEditing(false);
+      restoreFocus();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
 
-  function cancel() { setEditing(false); setError(''); }
+  function cancel() {
+    setEditing(false);
+    setError('');
+    restoreFocus();
+  }
 
   function onKeyDown(e) {
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
@@ -655,10 +773,23 @@ function EditableField({ person, field, value, number, multi, select, options, p
   if (!editing) {
     if (!user) return children;
     const child = React.Children.only(children);
+    const label = `Edit ${prettyFieldLabel(field)} for ${person.name}`;
     return React.cloneElement(child, {
       className: `${child.props.className || ''} editable can-edit`.trim(),
-      onClick: startEdit,
-      title: 'Click to edit'
+      ref: triggerRef,
+      tabIndex: 0,
+      role: 'button',
+      'aria-label': label,
+      'aria-keyshortcuts': 'Enter Space',
+      onClick: e => {
+        child.props.onClick?.(e);
+        if (!e.defaultPrevented) startEdit(e);
+      },
+      onKeyDown: e => {
+        child.props.onKeyDown?.(e);
+        if (!e.defaultPrevented) activateWithKeyboard(e, () => startEdit(e));
+      },
+      title: label
     });
   }
 
@@ -674,6 +805,8 @@ function EditableField({ person, field, value, number, multi, select, options, p
           placeholder={placeholder}
           disabled={busy}
           rows={rows || 5}
+          aria-label={`Edit ${prettyFieldLabel(field)} for ${person.name}`}
+          aria-keyshortcuts="Control+Enter Meta+Enter Escape"
         />
       ) : select ? (
         <select
@@ -683,6 +816,8 @@ function EditableField({ person, field, value, number, multi, select, options, p
           onChange={e => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           disabled={busy}
+          aria-label={`Edit ${prettyFieldLabel(field)} for ${person.name}`}
+          aria-keyshortcuts="Enter Escape"
         >
           {(options || []).map(o => (
             <option key={o.value == null ? 'null' : o.value} value={o.value == null ? '' : o.value}>{o.label}</option>
@@ -700,6 +835,8 @@ function EditableField({ person, field, value, number, multi, select, options, p
           placeholder={placeholder}
           disabled={busy}
           style={number ? { width: '6ch' } : undefined}
+          aria-label={`Edit ${prettyFieldLabel(field)} for ${person.name}`}
+          aria-keyshortcuts="Enter Escape"
         />
       )}
       <div className="editable-actions">
@@ -708,7 +845,7 @@ function EditableField({ person, field, value, number, multi, select, options, p
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
-      {error && <div className="editable-error">{error}</div>}
+      {error && <div className="editable-error" role="alert">{error}</div>}
     </div>
   );
 }
@@ -719,12 +856,7 @@ function LoginModal({ onClose }) {
   const [password, setPassword] = React.useState('');
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
-
-  React.useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const usernameInputRef = React.useRef(null);
 
   async function onSubmit(e) {
     e.preventDefault();
@@ -736,12 +868,17 @@ function LoginModal({ onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal login-modal" onSubmit={onSubmit} onClick={e => e.stopPropagation()}>
-        <div className="modal-title">Sign in</div>
+    <ModalShell
+      title="Sign in"
+      onClose={onClose}
+      className="login-modal"
+      contentTag="form"
+      onSubmit={onSubmit}
+      initialFocusRef={usernameInputRef}
+    >
         <label className="modal-field">
           <span>Username</span>
-          <input type="text" value={username} autoFocus required autoComplete="username"
+          <input ref={usernameInputRef} type="text" value={username} required autoComplete="username"
             onChange={e => setUsername(e.target.value)} />
         </label>
         <label className="modal-field">
@@ -756,12 +893,11 @@ function LoginModal({ onClose }) {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </div>
-      </form>
-    </div>
+    </ModalShell>
   );
 }
 
-function FilterBar({ filter, setFilter, gens }) {
+function FilterBar({ filter, setFilter, gens, lineScopeName, onClearLineScope }) {
   return (
     <div className="filter-bar">
       <div className="filter-group">
@@ -782,6 +918,15 @@ function FilterBar({ filter, setFilter, gens }) {
           <button className={`chip ${filter.living === 'deceased' ? 'active' : ''}`} onClick={() => setFilter(f => ({...f, living: 'deceased'}))}>Deceased</button>
         </div>
       </div>
+      {lineScopeName && onClearLineScope && (
+        <div className="filter-group filter-group-scope">
+          <label>View</label>
+          <div className="chip-group chip-group-scope">
+            <div className="scope-pill">Descendants of {lineScopeName}</div>
+            <button className="chip" onClick={onClearLineScope}>Full tree</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -867,7 +1012,7 @@ function TimelineScrubber({ year, setYear, minYear, maxYear, people }) {
 
 function SidePanel({ person, people, defaults, onClose, onSelect }) {
   if (!person) return null;
-  const { user, refreshFamily } = React.useContext(AuthContext);
+  const { user, refreshFamily, patchPersonLocal } = React.useContext(AuthContext);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState('');
   const [removingPortrait, setRemovingPortrait] = React.useState(false);
@@ -908,7 +1053,8 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Upload failed (${r.status}).`);
       }
-      await refreshFamily();
+      const j = await r.json();
+      patchPersonLocal(person.id, current => ({ ...current, photo: j.path }));
     } catch (err) {
       setUploadError(err.message);
     } finally {
@@ -928,7 +1074,7 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Remove failed (${r.status}).`);
       }
-      await refreshFamily();
+      patchPersonLocal(person.id, current => ({ ...current, photo: null }));
     } catch (err) {
       setUploadError(err.message);
     } finally {
@@ -953,7 +1099,11 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Upload failed (${r.status}).`);
       }
-      await refreshFamily();
+      const j = await r.json();
+      patchPersonLocal(person.id, current => ({
+        ...current,
+        photos: [...(current.photos || []), j.path].sort()
+      }));
     } catch (err) {
       setPhotoError(err.message);
     } finally {
@@ -974,7 +1124,10 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Delete failed (${r.status}).`);
       }
-      await refreshFamily();
+      patchPersonLocal(person.id, current => ({
+        ...current,
+        photos: (current.photos || []).filter(path => path !== src && !path.endsWith(`/${filename}`))
+      }));
     } catch (err) {
       setPhotoError(err.message);
     }
@@ -997,7 +1150,12 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Upload failed (${r.status}).`);
       }
-      await refreshFamily();
+      const j = await r.json();
+      patchPersonLocal(person.id, current => ({
+        ...current,
+        documents: [...(current.documents || []), { name: j.name, path: j.path }]
+          .sort((a, b) => a.name.localeCompare(b.name))
+      }));
     } catch (err) {
       setDocError(err.message);
     } finally {
@@ -1040,7 +1198,10 @@ function SidePanel({ person, people, defaults, onClose, onSelect }) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Delete failed (${r.status}).`);
       }
-      await refreshFamily();
+      patchPersonLocal(person.id, current => ({
+        ...current,
+        documents: (current.documents || []).filter(item => item.name !== doc.name && item.path !== doc.path)
+      }));
     } catch (err) {
       setDocError(err.message);
     }
@@ -1329,7 +1490,7 @@ function RelationRow({ label, people, onSelect }) {
   );
 }
 
-function TweaksPanel({ palette, font, setPalette, setFont, visible, onClose }) {
+function TweaksPanel({ palette, font, orientation, setPalette, setFont, setOrientation, visible, onClose }) {
   React.useEffect(() => {
     if (!visible) return;
     const onKey = e => { if (e.key === 'Escape') onClose && onClose(); };
@@ -1348,6 +1509,10 @@ function TweaksPanel({ palette, font, setPalette, setFont, visible, onClose }) {
     { id: 'editorial', label: 'Editorial', sample: 'Aa', desc: 'Serif headings' },
     { id: 'botanical', label: 'Botanical', sample: 'Aa', desc: 'Serif + italic' },
     { id: 'modern', label: 'Modern', sample: 'Aa', desc: 'Sans-serif' }
+  ];
+  const orientations = [
+    { id: 'vertical', label: 'Vertical', sample: '↕', desc: 'Oldest at top' },
+    { id: 'horizontal', label: 'Horizontal', sample: '↔', desc: 'Oldest at left' }
   ];
 
   return (
@@ -1387,8 +1552,21 @@ function TweaksPanel({ palette, font, setPalette, setFont, visible, onClose }) {
           ))}
         </div>
       </div>
+      <div className="tweaks-section">
+        <div className="tweaks-label">Tree</div>
+        <div className="font-options">
+          {orientations.map(o => (
+            <button key={o.id} className={`font-option ${orientation === o.id ? 'active' : ''}`} onClick={() => setOrientation(o.id)}>
+              <div className="font-sample">{o.sample}</div>
+              <div className="font-label">{o.label}</div>
+              <div className="font-desc">{o.desc}</div>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
 Object.assign(window, { Header, FilterBar, TimelineScrubber, SidePanel, TweaksPanel, toRoman });
+
