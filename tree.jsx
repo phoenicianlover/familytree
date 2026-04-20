@@ -1,6 +1,6 @@
 // TreeCanvas — renders the tree with pan/zoom, nodes, and organic connecting lines.
 
-const { useRef, useState, useEffect, useMemo, useCallback } = React;
+const { useRef, useState, useEffect, useLayoutEffect, useMemo, useCallback } = React;
 
 // Deterministic pick from the admin-uploaded default portraits for the
 // person's sex. Returns null if no sex is recorded or no defaults exist.
@@ -15,16 +15,56 @@ function pickDefaultPortrait(person, defaults) {
   return list[h % list.length].path;
 }
 
-function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, hidden, year, showPhoto, defaults }) {
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 2.5;
+const WHEEL_ZOOM_SPEED = 0.004;
+
+function clampScale(scale) {
+  return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+}
+
+function midpoint(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function minVisibleStroke(baseWidth, zoomScale, minPixels = 1) {
+  const safeScale = Math.max(zoomScale || 1, 0.001);
+  return Math.max(baseWidth, minPixels / safeScale);
+}
+
+function fitTransform(viewport, layout) {
+  if (!viewport || !layout) return { x: 0, y: 0, scale: 1 };
+  const scale = clampScale(
+    Math.min(viewport.clientWidth / layout.bounds.width, viewport.clientHeight / layout.bounds.height, 1) * 0.95
+  );
+  return {
+    x: (viewport.clientWidth - layout.bounds.width * scale) / 2,
+    y: (viewport.clientHeight - layout.bounds.height * scale) / 2,
+    scale
+  };
+}
+
+function isTreeGestureTarget(target) {
+  return !(target instanceof Element) || !target.closest('.node, .zoom-controls, .branch-toggle, .tree-context-menu');
+}
+
+function PersonNode({ person, pos, nodeW, nodeH, onClick, onContextMenu, dimmed, highlighted, hidden, year, showPhoto, defaults, selected }) {
   const isLiving = person.death == null;
   const isAlive = year >= person.birth && (person.death == null || year <= person.death);
   const isBorn = year >= person.birth;
   const opacity = hidden ? 0 : (dimmed ? 0.22 : (isBorn ? 1 : 0.18));
   const inactive = !isAlive;
+  const years = [person.birth == null ? '?' : person.birth, person.death == null ? 'present' : person.death].join(' to ');
+  const role = person.role ? `. ${person.role}` : '';
 
   return (
-    <div
-      className={`node ${highlighted ? 'highlighted' : ''} ${inactive ? 'inactive' : ''}`}
+    <button
+      type="button"
+      className={`node ${selected ? 'selected' : ''} ${highlighted ? 'highlighted' : ''} ${inactive ? 'inactive' : ''}`}
       style={{
         position: 'absolute',
         left: pos.x,
@@ -36,6 +76,11 @@ function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, h
         transition: 'opacity 600ms ease, transform 600ms ease, box-shadow 300ms ease'
       }}
       onClick={() => onClick(person.id)}
+      onContextMenu={e => onContextMenu?.(person.id, e)}
+      tabIndex={hidden ? -1 : 0}
+      aria-hidden={hidden ? 'true' : undefined}
+      aria-pressed={selected}
+      aria-label={`${person.name}. ${years}${role}`}
     >
       <div className="node-portrait" style={{ background: person.color + '22', borderColor: person.color + '66' }}>
         {(() => {
@@ -55,7 +100,70 @@ function PersonNode({ person, pos, nodeW, nodeH, onClick, dimmed, highlighted, h
       <div className="node-name" title={person.name}>{person.name}</div>
       <div className="node-dates">{person.birth}{person.death ? `–${person.death}` : '–'}</div>
       <div className="node-role" title={person.role}>{person.role}</div>
+    </button>
+  );
+}
+
+function TreeContextMenu({
+  person,
+  x,
+  y,
+  hasLineScope,
+  isCurrentLineRoot,
+  onShowDescendants,
+  onShowFullTree
+}) {
+  if (!person) return null;
+
+  return (
+    <div
+      className="tree-context-menu"
+      style={{ left: x, top: y }}
+      onPointerDown={e => e.stopPropagation()}
+      onContextMenu={e => e.preventDefault()}
+    >
+      <div className="tree-context-title">{person.name}</div>
+      <button
+        type="button"
+        className="tree-context-action"
+        onClick={() => onShowDescendants(person.id)}
+        disabled={isCurrentLineRoot}
+      >
+        {isCurrentLineRoot ? 'Showing descendants only' : 'Show descendants only'}
+      </button>
+      {hasLineScope && (
+        <button
+          type="button"
+          className="tree-context-action"
+          onClick={onShowFullTree}
+        >
+          Show full tree
+        </button>
+      )}
     </div>
+  );
+}
+
+function BranchToggle({ branchKey, collapsed, focusId, x, y, zoomScale, onToggle }) {
+  return (
+    <button
+      type="button"
+      className={`branch-toggle ${collapsed ? 'collapsed' : ''}`}
+      style={{
+        left: x,
+        top: y,
+        transform: `scale(${1 / Math.max(zoomScale || 1, 0.001)})`,
+        transformOrigin: '12px 12px'
+      }}
+      onClick={e => {
+        e.stopPropagation();
+        onToggle(branchKey, focusId, x + 12, y + 12);
+      }}
+      aria-label={`${collapsed ? 'Expand' : 'Collapse'} descendants`}
+      title={collapsed ? 'Expand descendants' : 'Collapse descendants'}
+    >
+      {collapsed ? '+' : '-'}
+    </button>
   );
 }
 
@@ -86,8 +194,12 @@ function PhotoPlaceholder({ color, initials }) {
   );
 }
 
-function Connections({ layout, people, visibleIds, highlightedIds, year }) {
+function Connections({ layout, people, visibleIds, highlightedIds, year, zoomScale }) {
   const { positions, units, nodeW, nodeH } = layout;
+  const isHorizontal = layout.orientation === 'horizontal';
+  const coupleStroke = minVisibleStroke(1.2, zoomScale, 1);
+  const branchStroke = minVisibleStroke(1.4, zoomScale, 1);
+  const hotStroke = minVisibleStroke(2, zoomScale, 1.2);
   const lines = [];
 
   // Couple connector (thin horizontal line between spouses)
@@ -96,12 +208,20 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
       const [a, b] = u.members;
       if (!visibleIds.has(a) || !visibleIds.has(b)) return;
       const pa = positions[a], pb = positions[b];
-      const x1 = pa.x + nodeW, x2 = pb.x;
-      const y = pa.y + nodeH * 0.28;
+      const x1 = isHorizontal ? pa.x + nodeW * 0.28 : pa.x + nodeW;
+      const y1 = isHorizontal ? pa.y + nodeH : pa.y + nodeH * 0.28;
+      const x2 = isHorizontal ? x1 : pb.x;
+      const y2 = isHorizontal ? pb.y : y1;
       lines.push(
         <g key={`couple-${u.id}`} className="couple-line">
-          <line x1={x1} y1={y} x2={x2} y2={y} />
-          <circle cx={(x1 + x2) / 2} cy={y} r="3" />
+          <line
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            style={{ strokeWidth: coupleStroke, vectorEffect: 'non-scaling-stroke' }}
+          />
+          <circle cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="3" />
         </g>
       );
     }
@@ -115,8 +235,12 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
     if (!u.children.length) return;
     const firstMember = positions[u.members[0]];
     const lastMember = positions[u.members[u.members.length - 1]];
-    const parentCX = (firstMember.x + lastMember.x + nodeW) / 2;
-    const parentY = firstMember.y + nodeH;
+    const parentX = isHorizontal
+      ? firstMember.x + nodeW
+      : (firstMember.x + lastMember.x + nodeW) / 2;
+    const parentY = isHorizontal
+      ? (firstMember.y + lastMember.y + nodeH) / 2
+      : firstMember.y + nodeH;
 
     const childPoints = u.children.map(cid => {
       const cu = units[cid];
@@ -128,22 +252,31 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
       const cp = positions[bloodMemberId];
       return {
         cid, bloodId: bloodMemberId,
-        cx: cp.x + nodeW / 2,
-        cy: cp.y
+        x: isHorizontal ? cp.x : cp.x + nodeW / 2,
+        y: isHorizontal ? cp.y + nodeH / 2 : cp.y
       };
     }).filter(Boolean);
     if (!childPoints.length) return;
 
-    const childY = childPoints[0].cy;
-    const busY = parentY + (childY - parentY) * 0.55;
+    const childAxis = isHorizontal ? childPoints[0].x : childPoints[0].y;
+    const busAxis = isHorizontal
+      ? parentX + (childAxis - parentX) * 0.55
+      : parentY + (childAxis - parentY) * 0.55;
 
     childPoints.forEach(cp => {
       const hot = highlightedIds.has(cp.bloodId) || u.members.some(m => highlightedIds.has(m));
-      // Parent stem down to the bus, horizontal over, then vertical down to child.
-      const d = `M ${parentCX} ${parentY} L ${parentCX} ${busY} L ${cp.cx} ${busY} L ${cp.cx} ${childY}`;
+      const d = isHorizontal
+        ? `M ${parentX} ${parentY} L ${busAxis} ${parentY} L ${busAxis} ${cp.y} L ${cp.x} ${cp.y}`
+        : `M ${(firstMember.x + lastMember.x + nodeW) / 2} ${parentY} L ${(firstMember.x + lastMember.x + nodeW) / 2} ${busAxis} L ${cp.x} ${busAxis} L ${cp.x} ${childAxis}`;
       lines.push(
         <g key={`line-${u.id}-${cp.cid}`} className={`branch-line ${hot ? 'hot' : ''}`}>
-          <path d={d} />
+          <path
+            d={d}
+            style={{
+              strokeWidth: hot ? hotStroke : branchStroke,
+              vectorEffect: 'non-scaling-stroke'
+            }}
+          />
         </g>
       );
     });
@@ -153,10 +286,10 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
     lines.push(
       <ellipse
         key={`leaf-${u.id}`}
-        cx={parentCX}
-        cy={busY}
-        rx="2.5"
-        ry="3.5"
+        cx={isHorizontal ? busAxis : parentX}
+        cy={isHorizontal ? parentY : busAxis}
+        rx={isHorizontal ? '3.5' : '2.5'}
+        ry={isHorizontal ? '2.5' : '3.5'}
         className="leaf-dot"
       />
     );
@@ -174,56 +307,174 @@ function Connections({ layout, people, visibleIds, highlightedIds, year }) {
   );
 }
 
-function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onSelectPerson, showPhotos, defaults }) {
+function TreeCanvas({
+  people,
+  layout,
+  year,
+  filter,
+  selectedId,
+  searchQuery,
+  onSelectPerson,
+  onActivateLineScope,
+  onClearLineScope,
+  lineScopeRootId,
+  showPhotos,
+  defaults,
+  branchControls,
+  onToggleBranch
+}) {
   const viewportRef = useRef(null);
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.75 });
+  const transformRef = useRef(transform);
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef({ startX: 0, startY: 0, ox: 0, oy: 0 });
+  const [contextMenu, setContextMenu] = useState(null);
+  const pointersRef = useRef(new Map());
+  const gestureRef = useRef(null);
+  const didAutoFitRef = useRef(false);
+  const lastOrientationRef = useRef(null);
+  const pendingBranchAnchorRef = useRef(null);
 
-  // Initial fit
   useEffect(() => {
-    if (!viewportRef.current || !layout) return;
-    const vw = viewportRef.current.clientWidth;
-    const vh = viewportRef.current.clientHeight;
-    const scale = Math.min(vw / layout.bounds.width, vh / layout.bounds.height, 1) * 0.95;
-    setTransform({
-      x: (vw - layout.bounds.width * scale) / 2,
-      y: (vh - layout.bounds.height * scale) / 2,
-      scale
-    });
-  }, [layout?.bounds.width, layout?.bounds.height]);
+    transformRef.current = transform;
+  }, [transform]);
 
-  // Pan
-  const onMouseDown = e => {
-    if (e.target.closest('.node')) return;
-    setIsDragging(true);
-    dragRef.current = { startX: e.clientX, startY: e.clientY, ox: transform.x, oy: transform.y };
-  };
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const openContextMenu = useCallback((personId, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const rect = viewport.getBoundingClientRect();
+    const x = Math.min(Math.max(event.clientX - rect.left, 12), Math.max(rect.width - 220, 12));
+    const y = Math.min(Math.max(event.clientY - rect.top, 12), Math.max(rect.height - 140, 12));
+
+    setContextMenu({ personId, x, y });
+    onSelectPerson(personId);
+  }, [onSelectPerson]);
+
   useEffect(() => {
-    if (!isDragging) return;
-    const move = e => {
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      setTransform(t => ({ ...t, x: dragRef.current.ox + dx, y: dragRef.current.oy + dy }));
+    if (!contextMenu) return;
+
+    const onKeyDown = e => {
+      if (e.key === 'Escape') setContextMenu(null);
     };
-    const up = () => setIsDragging(false);
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    const onWindowResize = () => setContextMenu(null);
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onWindowResize);
     return () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onWindowResize);
     };
-  }, [isDragging]);
+  }, [contextMenu]);
+
+  const startPanGesture = point => {
+    gestureRef.current = {
+      mode: 'pan',
+      startPoint: point,
+      startTransform: transformRef.current
+    };
+    setIsDragging(true);
+  };
+
+  const startPinchGesture = points => {
+    const [a, b] = points;
+    gestureRef.current = {
+      mode: 'pinch',
+      startDistance: Math.max(distance(a, b), 1),
+      startTransform: transformRef.current
+    };
+    setIsDragging(true);
+  };
+
+  const onPointerDown = e => {
+    if (contextMenu && !(e.target instanceof Element && e.target.closest('.tree-context-menu'))) {
+      setContextMenu(null);
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!isTreeGestureTarget(e.target)) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.setPointerCapture?.(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const points = Array.from(pointersRef.current.values());
+    if (points.length >= 2) startPinchGesture(points);
+    else if (points.length === 1) startPanGesture(points[0]);
+  };
+
+  const onPointerMove = e => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const points = Array.from(pointersRef.current.values());
+    if (!points.length) return;
+
+    if (points.length >= 2) {
+      if (gestureRef.current?.mode !== 'pinch') startPinchGesture(points);
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const [a, b] = points;
+      const currentMidpoint = midpoint(a, b);
+      const rect = viewport.getBoundingClientRect();
+      const mx = currentMidpoint.x - rect.left;
+      const my = currentMidpoint.y - rect.top;
+      setTransform(() => {
+        const gesture = gestureRef.current;
+        const newScale = clampScale(gesture.startTransform.scale * (distance(a, b) / gesture.startDistance));
+        const ratio = newScale / gesture.startTransform.scale;
+        return {
+          scale: newScale,
+          x: mx - (mx - gesture.startTransform.x) * ratio,
+          y: my - (my - gesture.startTransform.y) * ratio
+        };
+      });
+      return;
+    }
+
+    if (gestureRef.current?.mode !== 'pan') startPanGesture(points[0]);
+    const gesture = gestureRef.current;
+    setTransform({
+      ...transformRef.current,
+      x: gesture.startTransform.x + (points[0].x - gesture.startPoint.x),
+      y: gesture.startTransform.y + (points[0].y - gesture.startPoint.y)
+    });
+  };
+
+  const endPointer = e => {
+    const viewport = viewportRef.current;
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.delete(e.pointerId);
+    if (viewport?.hasPointerCapture?.(e.pointerId)) viewport.releasePointerCapture(e.pointerId);
+    const points = Array.from(pointersRef.current.values());
+    if (!points.length) {
+      gestureRef.current = null;
+      setIsDragging(false);
+      return;
+    }
+    if (points.length >= 2) startPinchGesture(points);
+    else startPanGesture(points[0]);
+  };
 
   // Zoom
   const onWheel = e => {
     e.preventDefault();
-    const rect = viewportRef.current.getBoundingClientRect();
+    if (contextMenu) setContextMenu(null);
+    const viewport = viewportRef.current;
+    const rect = viewport.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
+    const deltaY = e.deltaMode === 1
+      ? e.deltaY * 16
+      : e.deltaMode === 2
+        ? e.deltaY * viewport.clientHeight
+        : e.deltaY;
     setTransform(t => {
-      const delta = -e.deltaY * 0.0015;
-      const newScale = Math.max(0.2, Math.min(2.5, t.scale * (1 + delta)));
+      const zoomFactor = Math.exp(-deltaY * WHEEL_ZOOM_SPEED);
+      const newScale = clampScale(t.scale * zoomFactor);
       const ratio = newScale / t.scale;
       return {
         scale: newScale,
@@ -238,7 +489,7 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
     if (!v) return;
     v.addEventListener('wheel', onWheel, { passive: false });
     return () => v.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [layout, contextMenu]);
 
   // Center on selection
   useEffect(() => {
@@ -249,7 +500,7 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
     if (!v) return;
     const vw = v.clientWidth;
     const vh = v.clientHeight;
-    const targetScale = Math.max(0.8, transform.scale);
+    const targetScale = Math.max(0.8, transformRef.current.scale);
     const cx = p.x + layout.nodeW / 2;
     const cy = p.y + layout.nodeH / 2;
     setTransform({
@@ -257,12 +508,13 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
       x: vw / 2 - cx * targetScale - 180, // offset for side panel
       y: vh / 2 - cy * targetScale
     });
-  }, [selectedId]);
+  }, [selectedId, layout]);
 
   // Visibility
   const visibleIds = useMemo(() => {
     const s = new Set();
     Object.values(people).forEach(p => {
+      if (!layout.positions[p.id]) return;
       if (filter.generation !== 'all' && p.gen !== filter.generation) return;
       if (filter.living === 'living' && p.death != null) return;
       if (filter.living === 'deceased' && p.death == null) return;
@@ -270,7 +522,7 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
       s.add(p.id);
     });
     return s;
-  }, [people, filter, year]);
+  }, [people, layout, filter, year]);
 
   // Highlighted (search)
   const highlightedIds = useMemo(() => {
@@ -284,6 +536,62 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
     });
     return s;
   }, [people, searchQuery]);
+  const renderedPeople = useMemo(
+    () => Object.values(people).filter(person => layout.positions[person.id]),
+    [people, layout]
+  );
+  const branchToggles = useMemo(() => {
+    return Object.values(layout.units).map(unit => {
+      const branchKey = unit.members.slice().sort().join('|');
+      const control = branchControls[branchKey];
+      if (!control?.hasDescendants) return null;
+      if (!unit.members.some(id => visibleIds.has(id))) return null;
+
+      const firstMember = layout.positions[unit.members[0]];
+      const lastMember = layout.positions[unit.members[unit.members.length - 1]];
+      const isHorizontal = layout.orientation === 'horizontal';
+      return {
+        branchKey,
+        focusId: unit.members.find(id => (people[id]?.parents || []).length || (people[id]?.children || []).length) || unit.members[0],
+        collapsed: control.collapsed,
+        x: isHorizontal
+          ? firstMember.x + layout.nodeW - 12
+          : ((firstMember.x + lastMember.x + layout.nodeW) / 2) - 12,
+        y: isHorizontal
+          ? ((firstMember.y + lastMember.y + layout.nodeH) / 2) - 12
+          : firstMember.y + layout.nodeH - 12
+      };
+    }).filter(Boolean);
+  }, [layout, branchControls, visibleIds]);
+  const contextMenuPerson = contextMenu ? people[contextMenu.personId] : null;
+
+  useLayoutEffect(() => {
+    if (!viewportRef.current || !layout) return;
+    const orientationChanged = lastOrientationRef.current != null && lastOrientationRef.current !== layout.orientation;
+
+    if (!didAutoFitRef.current || orientationChanged) {
+      setTransform(fitTransform(viewportRef.current, layout));
+      didAutoFitRef.current = true;
+    } else if (pendingBranchAnchorRef.current) {
+      const anchor = pendingBranchAnchorRef.current;
+      const nextToggle = branchToggles.find(toggle => toggle.branchKey === anchor.branchKey);
+      if (nextToggle) {
+        setTransform(current => ({
+          ...current,
+          x: anchor.screenX - (nextToggle.x + 12) * current.scale,
+          y: anchor.screenY - (nextToggle.y + 12) * current.scale
+        }));
+      }
+    }
+
+    lastOrientationRef.current = layout.orientation;
+    pendingBranchAnchorRef.current = null;
+  }, [layout, branchToggles]);
+
+  useEffect(() => {
+    if (!contextMenu || contextMenuPerson) return;
+    setContextMenu(null);
+  }, [contextMenu, contextMenuPerson]);
 
   const dimmed = id => {
     if (highlightedIds.size > 0) return !highlightedIds.has(id);
@@ -291,11 +599,33 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
     return false;
   };
 
+  const handleBranchToggle = useCallback((branchKey, focusId, anchorX, anchorY) => {
+    pendingBranchAnchorRef.current = {
+      branchKey,
+      screenX: transformRef.current.x + anchorX * transformRef.current.scale,
+      screenY: transformRef.current.y + anchorY * transformRef.current.scale
+    };
+    onToggleBranch(branchKey, focusId);
+  }, [onToggleBranch]);
+
+  const handleShowDescendants = useCallback(id => {
+    setContextMenu(null);
+    onActivateLineScope?.(id);
+  }, [onActivateLineScope]);
+
+  const handleShowFullTree = useCallback(() => {
+    setContextMenu(null);
+    onClearLineScope?.();
+  }, [onClearLineScope]);
+
   return (
     <div
       ref={viewportRef}
       className={`tree-viewport ${isDragging ? 'dragging' : ''}`}
-      onMouseDown={onMouseDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
     >
       <div className="tree-world" style={{
         transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
@@ -305,17 +635,41 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
         transition: isDragging ? 'none' : 'transform 800ms cubic-bezier(.2,.7,.2,1)'
       }}>
         <TreeBackground width={layout.bounds.width} height={layout.bounds.height} />
-        <Connections layout={layout} people={people} visibleIds={visibleIds} highlightedIds={highlightedIds} year={year} />
-        {Object.values(people).map(p => (
+        <Connections
+          layout={layout}
+          people={people}
+          visibleIds={visibleIds}
+          highlightedIds={highlightedIds}
+          year={year}
+          zoomScale={transform.scale}
+        />
+        {branchToggles.map(toggle => (
+          <BranchToggle
+            key={toggle.branchKey}
+            branchKey={toggle.branchKey}
+            collapsed={toggle.collapsed}
+            focusId={toggle.focusId}
+            x={toggle.x}
+            y={toggle.y}
+            zoomScale={transform.scale}
+            onToggle={handleBranchToggle}
+          />
+        ))}
+        {renderedPeople.map(p => (
           <PersonNode
             key={p.id}
             person={p}
             pos={layout.positions[p.id]}
             nodeW={layout.nodeW}
             nodeH={layout.nodeH}
-            onClick={onSelectPerson}
+            onClick={id => {
+              closeContextMenu();
+              onSelectPerson(id);
+            }}
+            onContextMenu={openContextMenu}
             dimmed={dimmed(p.id)}
             highlighted={highlightedIds.has(p.id) || selectedId === p.id}
+            selected={selectedId === p.id}
             hidden={!visibleIds.has(p.id) && year >= p.birth ? true : false}
             year={year}
             showPhoto={showPhotos}
@@ -324,6 +678,17 @@ function TreeCanvas({ people, layout, year, filter, selectedId, searchQuery, onS
         ))}
       </div>
       <ZoomControls transform={transform} setTransform={setTransform} viewportRef={viewportRef} layout={layout} />
+      {contextMenu && contextMenuPerson && (
+        <TreeContextMenu
+          person={contextMenuPerson}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          hasLineScope={Boolean(lineScopeRootId)}
+          isCurrentLineRoot={lineScopeRootId === contextMenuPerson.id}
+          onShowDescendants={handleShowDescendants}
+          onShowFullTree={handleShowFullTree}
+        />
+      )}
     </div>
   );
 }
@@ -370,7 +735,7 @@ function ZoomControls({ transform, setTransform, viewportRef, layout }) {
     const cx = v.clientWidth / 2;
     const cy = v.clientHeight / 2;
     setTransform(t => {
-      const newScale = Math.max(0.2, Math.min(2.5, t.scale * (1 + delta)));
+      const newScale = clampScale(t.scale * (1 + delta));
       const ratio = newScale / t.scale;
       return {
         scale: newScale,
@@ -382,12 +747,7 @@ function ZoomControls({ transform, setTransform, viewportRef, layout }) {
   const fit = () => {
     const v = viewportRef.current;
     if (!v) return;
-    const scale = Math.min(v.clientWidth / layout.bounds.width, v.clientHeight / layout.bounds.height) * 0.95;
-    setTransform({
-      x: (v.clientWidth - layout.bounds.width * scale) / 2,
-      y: (v.clientHeight - layout.bounds.height * scale) / 2,
-      scale
-    });
+    setTransform(fitTransform(v, layout));
   };
   return (
     <div className="zoom-controls">
@@ -400,3 +760,4 @@ function ZoomControls({ transform, setTransform, viewportRef, layout }) {
 }
 
 Object.assign(window, { TreeCanvas, PersonNode, Connections, isRelated, pickDefaultPortrait });
+

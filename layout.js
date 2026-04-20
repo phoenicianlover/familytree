@@ -8,6 +8,12 @@ window.computeLayout = function computeLayout(people, opts = {}) {
   const GAP_X = opts.gapX || 40;
   const GAP_Y = opts.gapY || 120;
   const COUPLE_GAP = opts.coupleGap || 12;
+  const ORIENTATION = opts.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+  const IS_HORIZONTAL = ORIENTATION === 'horizontal';
+  const NODE_PRIMARY = IS_HORIZONTAL ? NODE_W : NODE_H;
+  const NODE_SECONDARY = IS_HORIZONTAL ? NODE_H : NODE_W;
+  const GENERATION_GAP = GAP_Y;
+  const SIBLING_GAP = GAP_X;
 
   // Group by generation
   const byGen = {};
@@ -67,15 +73,18 @@ window.computeLayout = function computeLayout(people, opts = {}) {
   // Walker-ish tidy tree, but per-generation because spouses complicate things.
   // Approach: recursively compute subtree widths for top-generation units,
   // then assign x positions.
-  const widthOf = {};
-  function unitWidth(u) {
-    const selfW = u.members.length * NODE_W + (u.members.length - 1) * COUPLE_GAP;
-    if (!u.children.length) { widthOf[u.id] = selfW; return selfW; }
-    const childW = u.children.reduce((s, cid) => s + unitWidth(unitById[cid]), 0) +
-                   (u.children.length - 1) * GAP_X;
-    const w = Math.max(selfW, childW);
-    widthOf[u.id] = w;
-    return w;
+  const breadthOf = {};
+  function unitBreadth(u) {
+    const selfBreadth = u.members.length * NODE_SECONDARY + (u.members.length - 1) * COUPLE_GAP;
+    if (!u.children.length) {
+      breadthOf[u.id] = selfBreadth;
+      return selfBreadth;
+    }
+    const childBreadth = u.children.reduce((s, cid) => s + unitBreadth(unitById[cid]), 0) +
+      (u.children.length - 1) * SIBLING_GAP;
+    const breadth = Math.max(selfBreadth, childBreadth);
+    breadthOf[u.id] = breadth;
+    return breadth;
   }
 
   // Top roots = units with no parentUnit
@@ -83,58 +92,75 @@ window.computeLayout = function computeLayout(people, opts = {}) {
   let cursor = 0;
   const rootPositions = [];
   roots.forEach(r => {
-    const w = unitWidth(r);
-    rootPositions.push({ root: r, x: cursor, w });
-    cursor += w + GAP_X * 2;
+    const breadth = unitBreadth(r);
+    rootPositions.push({ root: r, cross: cursor, breadth });
+    cursor += breadth + SIBLING_GAP * 2;
   });
 
   const pos = {}; // personId -> {x, y}
 
-  function place(u, leftX) {
-    const w = widthOf[u.id];
-    const selfW = u.members.length * NODE_W + (u.members.length - 1) * COUPLE_GAP;
+  function setSecondary(mid, value) {
+    if (IS_HORIZONTAL) pos[mid].y = value;
+    else pos[mid].x = value;
+  }
+
+  function secondaryStart(mid) {
+    return IS_HORIZONTAL ? pos[mid].y : pos[mid].x;
+  }
+
+  function unitCenter(u) {
+    return (
+      secondaryStart(u.members[0]) +
+      secondaryStart(u.members[u.members.length - 1]) +
+      NODE_SECONDARY
+    ) / 2;
+  }
+
+  function place(u, crossStart) {
+    const breadth = breadthOf[u.id];
+    const selfBreadth = u.members.length * NODE_SECONDARY + (u.members.length - 1) * COUPLE_GAP;
+    const primary = (u.gen - 1) * (NODE_PRIMARY + GENERATION_GAP);
 
     // Place children first
-    let childCursor = leftX;
+    let childCursor = crossStart;
     if (u.children.length) {
-      const childTotalW = u.children.reduce((s, cid) => s + widthOf[cid], 0) +
-                          (u.children.length - 1) * GAP_X;
-      childCursor = leftX + (w - childTotalW) / 2;
+      const childTotalBreadth = u.children.reduce((s, cid) => s + breadthOf[cid], 0) +
+        (u.children.length - 1) * SIBLING_GAP;
+      childCursor = crossStart + (breadth - childTotalBreadth) / 2;
       u.children.forEach(cid => {
         place(unitById[cid], childCursor);
-        childCursor += widthOf[cid] + GAP_X;
+        childCursor += breadthOf[cid] + SIBLING_GAP;
       });
     }
 
-    // Place self — centered over children if any, otherwise centered in w
-    const selfLeft = leftX + (w - selfW) / 2;
-    const y = (u.gen - 1) * (NODE_H + GAP_Y);
+    // Place self centered within its subtree breadth.
+    const selfCross = crossStart + (breadth - selfBreadth) / 2;
     u.members.forEach((mid, i) => {
+      const secondary = selfCross + i * (NODE_SECONDARY + COUPLE_GAP);
       pos[mid] = {
-        x: selfLeft + i * (NODE_W + COUPLE_GAP),
-        y,
+        x: IS_HORIZONTAL ? primary : secondary,
+        y: IS_HORIZONTAL ? secondary : primary,
         unitId: u.id,
         coupleIndex: i,
         coupleSize: u.members.length
       };
     });
-    // After children placed, re-center self above children midpoint
+
+    // After children are placed, re-center this unit on their midpoint.
     if (u.children.length) {
       const firstChild = unitById[u.children[0]];
       const lastChild = unitById[u.children[u.children.length - 1]];
-      const firstChildCenter = (pos[firstChild.members[0]].x +
-                                pos[firstChild.members[firstChild.members.length - 1]].x + NODE_W) / 2;
-      const lastChildCenter = (pos[lastChild.members[0]].x +
-                               pos[lastChild.members[lastChild.members.length - 1]].x + NODE_W) / 2;
+      const firstChildCenter = unitCenter(firstChild);
+      const lastChildCenter = unitCenter(lastChild);
       const midChildren = (firstChildCenter + lastChildCenter) / 2;
-      const newSelfLeft = midChildren - selfW / 2;
+      const newSelfCross = midChildren - selfBreadth / 2;
       u.members.forEach((mid, i) => {
-        pos[mid].x = newSelfLeft + i * (NODE_W + COUPLE_GAP);
+        setSecondary(mid, newSelfCross + i * (NODE_SECONDARY + COUPLE_GAP));
       });
     }
   }
 
-  rootPositions.forEach(({ root, x }) => place(root, x));
+  rootPositions.forEach(({ root, cross }) => place(root, cross));
 
   // Compute bounds
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -152,15 +178,18 @@ window.computeLayout = function computeLayout(people, opts = {}) {
     pos[id].y = pos[id].y - minY + MARGIN;
   });
 
+  const bounds = {
+    width: (maxX - minX) + MARGIN * 2,
+    height: (maxY - minY) + MARGIN * 2
+  };
+
   return {
     positions: pos,
     units: unitById,
     unitOf,
-    bounds: {
-      width: (maxX - minX) + MARGIN * 2,
-      height: (maxY - minY) + MARGIN * 2
-    },
+    bounds,
     nodeW: NODE_W,
-    nodeH: NODE_H
+    nodeH: NODE_H,
+    orientation: ORIENTATION
   };
 };

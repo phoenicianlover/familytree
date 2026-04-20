@@ -21,18 +21,17 @@ clearly born too long ago to still be alive. Our data model treats
   `deceasedUnknownDate: true` flag, renders as "—" instead of "Living",
   keeps `death: null` so the timeline still dims them at birth.
 
-### Occupation / role is often verbose
-The importer takes the first `OCCU` event (GEDCOM) or first occupation
-row in `EventTable` (RootsMagic) and trims to the first sentence, capped
-at 80 chars. RootsMagic entries often look like
-`"Marriage registration : Rank or Profession - Mariner"` — technically
-a fact about a marriage record that mentions an occupation, not a clean
-occupation field.
+### Occupation / role is still noisy
+The importer now prefers the shortest cleaned occupation candidate across
+multiple RootsMagic occupation rows, stripping common wrappers such as
+`"Marriage registration : Rank or Profession - "`. That helps a lot, but
+some datasets still encode occupations inside long free-text facts, so
+the imported `role` can remain rough.
 
 - **Workaround:** inline-edit the `role` field to clean up.
-- **Possible fix:** ship a small cleanup pass that strips common prefixes
-  (`"Marriage registration : "`, `"Occupation listed as "`, etc.) and
-  picks the shortest candidate from multiple occupation events.
+- **Possible fix:** add a small genealogy-specific dictionary of prefixes
+  and suffixes to strip (`"listed as"`, record-book labels, witness
+  notes), and preserve the raw occupation facts separately for review.
 
 ### Large portraits render dark in a small circle
 The node portrait is a 96 px circle with `object-fit: cover`. When the
@@ -103,23 +102,19 @@ devices.
 Skipped in recent fixes because the visual impact was small relative to
 the fix I was shipping. Listed here so they don't get forgotten.
 
-### Spouse references can be asymmetric
-`enforceBidirectional` in `lib/family-store.js:221-240` propagates
-parent↔child both ways but only patches spouse references in one
-direction. On the Touesnard RootsMagic import, 44 couples have both
-members pointing at parents already in the tree, and 13 spouse-refs
-are asymmetric (`A.spouse = B` but `B.spouse ≠ A`). The layout mostly
-papers over this via its unit-formation heuristic; the remaining
-artifact is that a few couples attach to the "wrong" ancestor side.
+### Multi-marriages are still flattened
+The store now normalizes spouse links to a mutual pair only, and the
+RootsMagic importer picks a single "strongest" family per person
+(prioritizing shared children, then marriage detail). That removes the
+old asymmetric-spouse bug, but the underlying limitation remains: a
+person can still only have one rendered spouse in the current model.
 
-- **Why skipped:** hard to fix cleanly without deciding how to handle
-  multi-marriages (a person can validly have two primary spouses across
-  their lifetime). Our data model stores one.
-- **Possible fix:** extend the person record to store a spouses array
+- **Why skipped:** the UI, layout, and graph code all assume a single
+  `person.spouse` shortcut.
+- **Possible fix:** extend the person record to store a `spouses` array
   (ordered by marriage year). Keep `person.spouse` as a derived
-  shortcut to the most recent for back-compat. Layout would pick the
-  spouse that produces the cleanest visual — typically the one with
-  shared children in the tree.
+  back-compat field and let layout choose the spouse that best fits the
+  currently visible branch.
 
 ### No defensive non-overlap pass in `layout.js`
 Post-layout there's no final pass that walks each generation row
